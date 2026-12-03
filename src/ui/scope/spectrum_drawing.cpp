@@ -48,7 +48,8 @@ void Painter::spectrum() {
     if (!dbfs) {
         const auto &channel=model_.metadata().channels[options.channel];
         const double factor=channel.calibrated ? channel.voltsPerCode*channel.probeNumerator/channel.probeDenominator : 1;
-        Format::quantity(result.maximum/.85*factor,channel.calibrated ? "Vpk" : "cnt",value,sizeof value,3);
+        const char *peak=channel.probeKind==scope::ProbeKind::Current ? "Apk" : "Vpk";
+        Format::quantity(result.maximum/.85*factor,channel.calibrated ? peak : "cnt",value,sizeof value,3);
     }
     char thd[36];
     const unsigned thdSize = width < 180 ? 11 : 12;
