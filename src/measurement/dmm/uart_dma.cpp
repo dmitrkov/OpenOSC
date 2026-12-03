@@ -64,6 +64,9 @@ bool UartDma::start() {
     read_ = 0;
     received_ = 0;
     errors_ = overflows_ = 0;
+    // Ok before the interrupts are attached: a transfer error the stream reports while the UART comes
+    // up then stays (as one after it does), it is not written over.
+    status_ = DataStatus::Ok;
     active_ = this;
     Interrupts::attach(UART5_IRQn, uartInterrupt);
     Interrupts::attach(DMA1_Stream4_IRQn, dmaInterrupt);
@@ -79,7 +82,6 @@ bool UartDma::start() {
             return false;
         }
     }
-    status_ = DataStatus::Ok;
     txStatus_ = DataStatus::NoData;
     return true;
 }
