@@ -67,6 +67,7 @@ DecodeStatus DecodeJob::prepare(const scope::FrameMetadata &m, ResultSet &set) {
     lines_ = difference ? 1 : uint8_t(sources == 3 ? 2 : 1);
     block_ = lines_ == 2 ? PairBlock : ThresholdStream::Block;
     set.lines = uint8_t(sources); set.difference = difference; set.hysteresisAuto = automatic;
+    for (unsigned c = 0; c < 2; ++c) set.probeKind[c] = m.channels[c].probeKind;
     streams_[0] = streams_[1] = ThresholdStream{};
     if (difference) {
         if (!DifferenceScale::of(m, difference_)) return DecodeStatus::NoScale; // Both enabled and calibrated.

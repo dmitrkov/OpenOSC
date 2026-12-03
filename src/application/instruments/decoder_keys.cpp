@@ -67,6 +67,7 @@ void ApplicationController::decoderSummary() {
     decoderEditor_.result(text);
     baudHintText(text, sizeof text);
     decoderEditor_.baudHint(text);
+    decoderEditor_.probes(data_.scopeRequest().probeKind);
 }
 void ApplicationController::openDecoder(unsigned row) {
     decoderEditor_ = ui::DecoderProperties(prefs_.scope.decoder);

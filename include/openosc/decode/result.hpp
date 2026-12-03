@@ -1,6 +1,7 @@
 #pragma once
 #include "openosc/decode/record_key.hpp"
 #include "openosc/decode/settings.hpp"
+#include "openosc/acquisition/probe_attenuation.hpp"
 #include <cstddef>
 
 namespace openosc::decoding {
@@ -83,6 +84,8 @@ public:
     bool difference = false, hysteresisAuto = false, levelsKnown = false;
     int32_t thresholdMv[2] = {0, 0};
     uint32_t hysteresisMv[2] = {0, 0};
+    // Each channel's probe type in this record (GitHub #324): Current, its levels above are in mA.
+    scope::ProbeKind probeKind[2] = {scope::ProbeKind::Voltage, scope::ProbeKind::Voltage};
     // Auto: the swing is being measured (a bounded pass before the decode; `processed` counts it).
     bool measuring = false;
     uint32_t timeOrigin() const { return triggered ? triggerIndex : 0; }
