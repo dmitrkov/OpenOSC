@@ -144,7 +144,9 @@ void ScopeScreen::cards() {
     }
     bar.item(0, title, value, *next, true);
     // F2 Position: the channel it moves, with its coupling and probe.
-    const char *compactProbe = std::strcmp(probe, "x10000") == 0 ? "X10K" : probe;
+    // A current probe's sensitivity ("100mV/A") does not fit: its unit, the details line keeps the rest.
+    const char *compactProbe = selected.probeKind == scope::ProbeKind::Current ? selected.unit()
+                             : std::strcmp(probe, "x10000") == 0 ? "X10K" : probe;
     if (mathSelected_) std::snprintf(value, sizeof value, "MATH %s", mathCoupling);
     else std::snprintf(value, sizeof value, "CH%u %s %s", view.number(channel_), plot::DisplayScale::coupling(selected), compactProbe);
     bar.item(1, TextId::CardPosition, value);
