@@ -205,7 +205,9 @@ a preset of the new type changes to that type's first preset.
 On a channel set to `AMP`, the channel's values are in amperes: `CHAN<n>:SCAL`, `RANG` and
 `OFFS`, the trigger levels of that source, the `DEC:` thresholds and hysteresis of its lines and
 the waveform data. These commands then accept `A`, `MA` and `UA`, and refuse `V`, `MV` and `UV`.
-A number without a unit is in amperes.
+A number without a unit is in amperes. Replies keep their field names: on such a channel the
+`WAV:MEAS?` fields named `_V` are in amperes, `voltsPerCode` in `WAV:SPEC?` and the gain in
+`WAV:PRE?` are amperes per code.
 
 ## Scope, DMM and generator together
 
@@ -443,7 +445,8 @@ MDIO uses the other channel. Frames carry `?` until the decoder sees a full
 32-bit preamble. Clause 45 fields are displayed by position.
 
 A `DEC:RES?` status of `ac_coupled` means a required DC-coupled input for RS-485,
-DMX512 or Modbus RTU is AC coupled.
+DMX512 or Modbus RTU is AC coupled. A status of `probe_types` means that two lines read
+together (a difference, I2C, SPI or MDIO) are on channels with different `CHAN<n>:UNIT`.
 
 ## Protocol decoder setup
 

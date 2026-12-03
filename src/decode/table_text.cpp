@@ -688,6 +688,7 @@ const char *TableText::statusWord(DecodeStatus status, bool brief) {
     case DecodeStatus::ChannelOff: return brief ? "SRC OFF" : "SOURCE OFF";
     case DecodeStatus::Timing: return "RATE OUT";
     case DecodeStatus::Coupling: return brief ? "AC CPL" : "AC: USE DC";
+    case DecodeStatus::ProbeTypes: return brief ? "TYPE MIX" : "V/A MIXED";
     default: return "WAIT";
     }
 }
@@ -702,6 +703,7 @@ i18n::TextId TableText::empty(const ResultSet *shown, bool decoding) {
     case DecodeStatus::Timing: return T::DecodeBitTime;
     case DecodeStatus::Unsupported: return T::DecodeUnsupported;
     case DecodeStatus::Coupling: return T::DecodeCoupling;
+    case DecodeStatus::ProbeTypes: return T::DecodeProbeTypes;
     default: return T::DecodeWaitingRecord;
     }
 }

@@ -184,7 +184,7 @@ TextId DecoderProperties::nameId(unsigned i) const {
     case R::DataSamplePoint: return T::DecoderFdSamplePoint;
     case R::Polarity: return T::TriggerPolarity;
     case R::HysteresisMode: return T::DecoderHysteresis;
-    case R::Hysteresis: return T::DecoderHysteresisMv;
+    case R::Hysteresis: return amperes() ? T::DecoderHysteresisMa : T::DecoderHysteresisMv;
     case R::MinPulse: return T::DecoderMinPulse;
     case R::SaveCsv: return T::BodeSaveCsv;
     case R::DetectBaud: return T::DecoderDetectBaud;
@@ -315,11 +315,13 @@ void DecoderProperties::optionName(unsigned i, unsigned index, char *output, siz
     case R::Rs485Source: text(index ? T::DecoderReceiverRo : T::DecoderDifferential); break;
     case R::Polarity: text(index ? T::DecoderInvertedIdleLow : T::DecoderNormalIdleHigh); break;
     case R::HysteresisMode:
-        if (index) text(T::DecoderManualMillivolts);
+        if (index) text(amperes() ? T::DecoderManualMilliamperes : T::DecoderManualMillivolts);
         else if (const uint32_t floor = Protocols::autoHysteresisFloorMv(settings_.protocol, settings_.threshold(settings_.channel))) {
-            char volts[16]; // RS-232's floor.
+            char volts[16]; // RS-232's floor, in thousandths of the channel's unit.
             std::snprintf(volts, sizeof volts, "%lu.%lu", static_cast<unsigned long>(floor / 1000), static_cast<unsigned long>(floor % 1000 / 100));
-            i18n::format<T::DecoderAutoFloor>(output, capacity, i18n::Integer(long(Protocols::AutoHysteresisPercent)), volts);
+            const i18n::Integer percent(long(Protocols::AutoHysteresisPercent));
+            if (amperes()) i18n::format<T::DecoderAutoFloorAmperes>(output, capacity, percent, volts);
+            else i18n::format<T::DecoderAutoFloor>(output, capacity, percent, volts);
         } else i18n::format<T::DecoderAutoSwing>(output, capacity, i18n::Integer(long(Protocols::AutoHysteresisPercent)));
         break;
     default: if (capacity) output[0] = 0; break;

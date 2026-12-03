@@ -2330,6 +2330,7 @@
         "decoder_threshold": "Umbral {pair}",
         "decoder_hysteresis": "Histéresis",
         "decoder_hysteresis_mv": "Histéresis mV",
+        "decoder_hysteresis_ma": "Histéresis mA",
         "decoder_min_pulse": "Pulso mín.",
         "decoder_detect_baud": {
             "full": "Detectar baudios",
@@ -2380,7 +2381,9 @@
             "short": "Normal (rep. alto)"
         },
         "decoder_manual_millivolts": "Manual (mV)",
+        "decoder_manual_milliamperes": "Manual (mA)",
         "decoder_auto_floor": "Auto ({percent} %, mín {volts} V)",
+        "decoder_auto_floor_amperes": "Auto ({percent} %, mín {amperes} A)",
         "decoder_auto_swing": "Auto ({percent} % de la excursión)",
         "decoder_live_refused": {
             "full": "En vivo aún no disponible: Completo",
@@ -2418,6 +2421,7 @@
             "full": "No decodificado por este firmware",
             "short": "No admitido por el firmware"
         },
+        "decode_probe_types": "Líneas en V y A: elija un Tipo en CH1 y CH2",
         "decode_coupling": {
             "full": "Fuente con acoplamiento AC: ponga DC en CH1 y CH2",
             "short": "Fuente en AC: ponga DC en CH1/CH2"

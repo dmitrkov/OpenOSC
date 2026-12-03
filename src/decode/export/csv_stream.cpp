@@ -40,7 +40,7 @@ constexpr const char *FlagName[16] = {"OPEN", "CUT", "CONT", "GLITCH", "AMBIGUOU
                                       "PARITY", "CHECK_FAILED", "NOT_CHECKED", "NO_ACK", "STUFF", "SYNC",
                                       "LEN_UNKNOWN", "NOTE"};
 constexpr const char *StatusNames[] = {"idle", "decoding", "done", "cancelled", "no_scale", "out_of_range",
-                                       "channel_off", "unsupported", "timing", "ac_coupled"};
+                                       "channel_off", "unsupported", "timing", "ac_coupled", "probe_types"};
 // The I2C summary in aux (i2c.cpp) and the LIN checksum model bits (lin.cpp), as documented in
 // docs/SCOPE_PROTOCOL_DECODERS_PROTOCOLS.md §4.3.
 constexpr uint32_t I2cRead = 1u << 0, I2cTenBit = 1u << 1, I2cAddressNack = 1u << 2, I2cBeganSr = 1u << 3,

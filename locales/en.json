@@ -1832,6 +1832,10 @@
         "decoder_threshold": "{pair} thr",
         "decoder_hysteresis": "Hysteresis",
         "decoder_hysteresis_mv": "Hysteresis mV",
+        "decoder_hysteresis_ma": {
+            "full": "Hysteresis mA",
+            "note": "The same row for a current probe's channel"
+        },
         "decoder_min_pulse": "Min pulse",
         "decoder_detect_baud": "Detect baud",
         "decoder_point": "point {point}",
@@ -1870,11 +1874,19 @@
         "decoder_inverted_idle_low": "Inverted (idle low)",
         "decoder_normal_idle_high": "Normal (idle high)",
         "decoder_manual_millivolts": "Manual (mV)",
+        "decoder_manual_milliamperes": "Manual (mA)",
         "decoder_auto_floor": {
             "full": "Auto ({percent} %, min {volts} V)",
             "args": [
                 "percent",
                 "volts"
+            ]
+        },
+        "decoder_auto_floor_amperes": {
+            "full": "Auto ({percent} %, min {amperes} A)",
+            "args": [
+                "percent",
+                "amperes"
             ]
         },
         "decoder_auto_swing": "Auto ({percent} % of swing)",
@@ -1887,6 +1899,10 @@
         "decode_channel_off": "A source channel is off or not recorded",
         "decode_bit_time": "Bit time out of range at this Fs",
         "decode_unsupported": "Not decoded by this firmware",
+        "decode_probe_types": {
+            "full": "Lines in V and A: set one Type on CH1 and CH2",
+            "note": "Two lines read together need one probe type (channel menu: Type, Voltage or Current)"
+        },
         "decode_coupling": "Source AC coupled: set DC on CH1 and CH2",
         "gain_apply_to_tip": {
             "full": "Apply {volts} to the CH{channel} tip",
