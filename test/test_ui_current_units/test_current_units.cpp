@@ -6,6 +6,7 @@
 #include "openosc/ui/scope/display_scale.hpp"
 #include "openosc/ui/scope/format.hpp"
 #include "openosc/acquisition/measurements.hpp"
+#include "openosc/ui/settings/calibration_rows.hpp"
 #include <cstring>
 #include <unity.h>
 
@@ -85,8 +86,33 @@ void test_readouts_in_amperes() {
     TEST_ASSERT_EQUAL_STRING("500mV", parts.value);
 }
 
+// The values keep the probe type of the record they were computed on: older values still shown
+// after a type change (a stale Full pass) read in their own unit, not the new record's.
+void test_measurements_keep_their_probe_type() {
+    scope::SignalSummary summary;
+    TEST_ASSERT_EQUAL(ProbeKind::Current, scope::Measurements::calculate(summary, channel(ProbeKind::Current, 10)).probe());
+    TEST_ASSERT_EQUAL(ProbeKind::Voltage, scope::Measurements::calculate(summary, channel(ProbeKind::Voltage, 10)).probe());
+    TEST_ASSERT_EQUAL(ProbeKind::Voltage, scope::Measurements{}.probe());
+}
+
+// Gain calibration takes a reference in volts at the tip: for a current probe's channel the expected
+// span is not a number to act on.
+void test_gain_span_is_unknown_for_a_current_probe() {
+    ui::CalibrationDraft draft;
+    ui::CalibrationStatus status;
+    status.spanKnown = true; status.span = 80;
+    char text[48];
+    ui::CalibrationRows(draft, status).value(ui::SettingsAction::GainSpan, text, sizeof text);
+    TEST_ASSERT_NOT_NULL(std::strstr(text, "80"));
+    status.voltageProbe = false;
+    ui::CalibrationRows(draft, status).value(ui::SettingsAction::GainSpan, text, sizeof text);
+    TEST_ASSERT_EQUAL_STRING("--", text);
+}
+
 int main() {
     UNITY_BEGIN();
+    RUN_TEST(test_measurements_keep_their_probe_type);
+    RUN_TEST(test_gain_span_is_unknown_for_a_current_probe);
     RUN_TEST(test_sensitivity_of_the_clamp_presets);
     RUN_TEST(test_probe_label_follows_the_type);
     RUN_TEST(test_channel_unit);

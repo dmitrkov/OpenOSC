@@ -38,6 +38,8 @@ public:
     // Where Frequency and Period come from (None when they are not valid) and, from the edges, the
     // samples their span covers (SignalSummary::frequencySpan).
     FrequencySource frequencySource() const { return source_; }
+    // The probe type of the channel they were computed on (GitHub #324): their unit, V or A.
+    ProbeKind probe() const { return probe_; }
     double frequencySpan() const { return span_; }
     // GitHub #171 (CounterFallback): Frequency and Period from a hardware count, only where the
     // record has no frequency of its own (an edge or spectrum f stays); duty and pulses stay unknown.
@@ -65,6 +67,7 @@ private:
     unsigned valid_ = 0;
     bool clipLow_ = false, clipHigh_ = false;
     FrequencySource source_ = FrequencySource::None;
+    ProbeKind probe_ = ProbeKind::Voltage;
 };
 // GitHub #171, Analyze > Measurements > Short window f/T > From the counter: the f and T a window
 // too short to resolve them (fewer than MinimumPeriods periods of the count) takes from the settled
