@@ -31,6 +31,16 @@ struct ScopeRequest {
         followChannels();
         return true;
     }
+    // The one probe type switch for every caller (panel, SCPI): a ratio that is one of the new type's
+    // presets stays; any other becomes its first preset (1:1, or 100 mV/A).
+    void setProbeKind(unsigned channel, scope::ProbeKind kind) {
+        if (channel > 1 || kind >= scope::ProbeKind::Count) return;
+        probeKind[channel] = kind;
+        if (scope::ProbeAttenuation::index(kind, probeNumerator[channel], probeDenominator[channel]) == scope::ProbeAttenuation::count(kind)) {
+            probeNumerator[channel] = scope::ProbeAttenuation::values(kind)[0];
+            probeDenominator[channel] = 1;
+        }
+    }
     void followChannels() {
         const unsigned source = unsigned(trigger.channel);
         if (source < 2 && !frontend.enabled[source] && frontend.enabled[source ^ 1]) trigger.channel = scope::Channel(source ^ 1);
