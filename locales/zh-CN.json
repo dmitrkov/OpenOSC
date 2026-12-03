@@ -426,6 +426,7 @@
         "msg_bode_stop_must_be_above_start": "波特图：终止频率须高于起始频率",
         "msg_generator_state_unconfirmed_set_output_in_gen": "信号源状态未确认：请在 GEN 中设置输出",
         "msg_bode_cannot_start": "波特图：无法开始",
+        "msg_needs_voltage_probe": "不适用于电流探头：请将类型设为电压",
         "msg_bode_no_csv_while_shutting_down": "波特图：关机时不能保存 CSV",
         "msg_bode_a_csv_is_being_saved": "波特图：正在保存 CSV",
         "msg_bode_nothing_finished_to_save": "波特图：没有可保存的结果",

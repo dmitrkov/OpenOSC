@@ -1134,6 +1134,7 @@
         "msg_bode_needs_run": "Appuyer d'abord sur RUN : Bode exige l'acquisition active",
         "msg_bode_needs_channels": "Activer CH1 et CH2 pour Bode",
         "msg_bode_needs_no_interleave": "Désactiver Entrelacement CH1 pour Bode",
+        "msg_needs_voltage_probe": "Pas pour une sonde de courant : régler Type sur Tension",
         "msg_finish_running_operation": "Terminer d'abord l'opération en cours",
         "msg_bode_stopped_remote": "Bode arrêté : commande USB",
         "companion_power": "Alimentation",

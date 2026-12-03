@@ -31,6 +31,10 @@ struct ScopeRequest {
         followChannels();
         return true;
     }
+    // A current probe on `channel`: its readings are amperes, so the voltage-only tools (Bode, gain
+    // calibration and match) refuse it.
+    bool current(unsigned channel) const { return channel < 2 && probeKind[channel] == scope::ProbeKind::Current; }
+    bool voltageOnly() const { return !current(0) && !current(1); } // Both channels: Bode, gain match.
     // The one probe type switch for every caller (panel, SCPI): a ratio that is one of the new type's
     // presets stays; any other becomes its first preset (1:1, or 100 mV/A).
     void setProbeKind(unsigned channel, scope::ProbeKind kind) {
