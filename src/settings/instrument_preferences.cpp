@@ -16,7 +16,8 @@ bool ScopePreferences::valid() const {
         factoryRecordFormat>3 || !arrangement.valid() || !appearance.valid() || !decoder.valid() || !keys.valid()) return false;
     for (unsigned c = 0; c < 2; ++c)
         if (enabled[c] > 1 || coupling[c] > 1 || position[c] > 160 || !probeNumerator[c] ||
-            probeNumerator[c] > scope::ProbeAttenuation::MaximumNumerator || !probeDenominator[c] || probeDenominator[c] > 1000) return false;
+            probeNumerator[c] > scope::ProbeAttenuation::MaximumNumerator || !probeDenominator[c] || probeDenominator[c] > 1000 ||
+            probeKind[c] >= uint8_t(scope::ProbeKind::Count)) return false;
     return true;
 }
 } // namespace openosc

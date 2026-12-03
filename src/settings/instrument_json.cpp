@@ -28,6 +28,8 @@ template<class T, size_t N> bool choice(JsonObjectConst object, const char *name
     return false;
 }
 constexpr const char *couplings[] = {"dc", "ac"}, *edges[] = {"rising", "falling"};
+constexpr const char *probeKinds[] = {"voltage", "current"};
+static_assert(sizeof probeKinds / sizeof *probeKinds == unsigned(scope::ProbeKind::Count), "a key per probe type");
 constexpr const char *triggerModes[] = {"auto", "normal", "single"};
 constexpr const char *triggerTypes[] = {"edge", "width", "runt", "transition", "video"};
 constexpr const char *videoStandards[] = {"pal", "ntsc"};
@@ -462,6 +464,7 @@ bool InstrumentJson::parse(JsonObjectConst scope, JsonObjectConst meter, Prefere
             if (!boolean(channel, "enabled", s.enabled[c]) || !choice(channel, "coupling", s.coupling[c], couplings) ||
                 !number(channel, "position", s.position[c]) || !number(channel, "probe_numerator", s.probeNumerator[c]) ||
                 !number(channel, "probe_denominator", s.probeDenominator[c])) return false;
+            option(channel, "probe_type", s.probeKind[c], probeKinds); // Unknown (a newer type): Voltage.
         }
     }
     if (scope.containsKey("trigger")) {
@@ -525,6 +528,7 @@ void InstrumentJson::encode(JsonObject scope, JsonObject meter, const Preference
         channel["enabled"] = bool(s.enabled[c]); channel["coupling"] = couplings[s.coupling[c]];
         channel["position"] = s.position[c]; channel["probe_numerator"] = s.probeNumerator[c];
         channel["probe_denominator"] = s.probeDenominator[c];
+        if (s.probeKind[c]) channel["probe_type"] = probeKinds[s.probeKind[c]]; // Absent: voltage.
     }
     auto trigger = scope.createNestedObject("trigger");
     trigger["source"] = s.triggerSource; trigger["edge"] = edges[s.triggerEdge];

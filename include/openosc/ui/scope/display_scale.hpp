@@ -38,7 +38,7 @@ public:
         if (Axis::held(a, o))
             return o.heldMillivoltsAtTip != float(nominalMillivolts(b));
         return a.millivoltsPerDivision != b.millivoltsPerDivision || a.probeNumerator != b.probeNumerator ||
-               a.probeDenominator != b.probeDenominator;
+               a.probeDenominator != b.probeDenominator || a.probeKind != b.probeKind;
     }
     // Whether the next capture's time/div differs from the one the record is shown at: a held record
     // already follows the next time/div (Options::heldTimebaseNs, issue #7), so that one is not pending.

@@ -2,6 +2,7 @@
 #include "openosc/data/status.hpp"
 #include "openosc/acquisition/adc_bus_glitch.hpp"
 #include "openosc/acquisition/interleave_match.hpp"
+#include "openosc/acquisition/probe_attenuation.hpp"
 #include <cstddef>
 
 namespace openosc::scope {
@@ -37,6 +38,7 @@ struct ChannelMetadata {
     double voltsPerCode = 0, zeroCode = 0;
     uint16_t calibrationCrc = 0;
     Coupling coupling = Coupling::Dc;
+    ProbeKind probeKind = ProbeKind::Voltage; // Current: the probe ratio is in amperes per volt (GitHub #324).
     int16_t analogPosition = 80; // Screen line 0..160 the analog zero was set to for this record.
     bool enabled = true, calibrated = false;
     // A signed code at the probe tip: (code - zero) * volts per code * probe; false uncalibrated.
