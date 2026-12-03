@@ -119,6 +119,8 @@ struct Settings {
     uint32_t hash() const;
     // The channels the protocol reads (a bit each); the threshold and its line of each.
     unsigned sources() const;
+    // The channel whose unit the hysteresis is in (GitHub #324): the first line read.
+    unsigned hysteresisChannel() const { return sources() & 1 ? 0 : 1; }
     bool operator==(const Settings &o) const;
     bool operator!=(const Settings &o) const { return !(*this == o); }
 };

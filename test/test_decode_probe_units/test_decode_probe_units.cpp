@@ -56,9 +56,24 @@ void test_csv_names_milliamperes() {
     TEST_ASSERT_NULL(std::strstr(amperes.c_str(), "_mv="));
 }
 
+// The hysteresis is one width for every line: it is in the unit of the first line read.
+void test_hysteresis_in_the_first_line_unit() {
+    Settings s;
+    s.protocol = Protocol::Uart;
+    s.channel = 1; // UART on CH2 only.
+    TEST_ASSERT_EQUAL_UINT(2, s.sources());
+    TEST_ASSERT_EQUAL_UINT(1, s.hysteresisChannel());
+    s.channel = 0;
+    TEST_ASSERT_EQUAL_UINT(0, s.hysteresisChannel());
+    s.protocol = Protocol::I2c; // Both lines: CH1's.
+    TEST_ASSERT_EQUAL_UINT(3, s.sources());
+    TEST_ASSERT_EQUAL_UINT(0, s.hysteresisChannel());
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_levels_in_the_channel_unit);
     RUN_TEST(test_csv_names_milliamperes);
+    RUN_TEST(test_hysteresis_in_the_first_line_unit);
     return UNITY_END();
 }

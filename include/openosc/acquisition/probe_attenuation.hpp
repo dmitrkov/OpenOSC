@@ -27,8 +27,8 @@ public:
     }
     // The unit a channel's readings are in.
     static constexpr const char *unit(ProbeKind kind) { return kind == ProbeKind::Current ? "A" : "V"; }
-    static constexpr bool contains(double factor) {
-        for (auto value : Values) if (value == factor) return true;
+    static constexpr bool contains(ProbeKind kind, double factor) {
+        for (unsigned i = 0; i < count(kind); ++i) if (values(kind)[i] == factor) return true;
         return false;
     }
     // The adjacent preset to a saved ratio, wrapping at either end. Comparing fractions keeps
