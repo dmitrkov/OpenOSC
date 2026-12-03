@@ -182,7 +182,9 @@ void ApplicationController::followNextCapture() {
     for (unsigned c = 0; c < 2; ++c) {
         const auto &own = m.channels[c];
         const auto &target = next.channels[c];
-        const bool differs = held && own.enabled && own.calibrated &&
+        // Only within one probe type (GitHub #324): a held record in volts never takes an ampere scale; it
+        // keeps its own, and the card shows the next one as pending.
+        const bool differs = held && own.enabled && own.calibrated && target.probeKind == own.probeKind &&
             (target.millivoltsPerDivision != own.millivoltsPerDivision || target.probeNumerator != own.probeNumerator ||
              target.probeDenominator != own.probeDenominator);
         auto &o = options.channels[c];
