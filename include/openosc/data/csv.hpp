@@ -7,7 +7,9 @@ class Csv {
 public:
     static constexpr const char *DmmHeader =
         "timestamp_us,sequence,status,quantity,value_si,unit,display,packet_hold,user_hold,peer_relative\r\n";
-    static constexpr const char *ScopeHeader = "index,time_seconds,ch1_code,ch2_code,ch1_volts,ch2_volts\r\n";
+    // The waveform's column names: each channel's values in its unit, chN_volts or, for a current
+    // probe, chN_amperes (GitHub #324).
+    static const char *scopeHeader(const scope::FrameMetadata &metadata);
     static size_t dmm(const dmm::Result &result, bool userHold, char *output, size_t capacity);
     static const char *quantity(Quantity value); // The quantity column's word: "voltage", ... "unknown".
     static size_t scope(const scope::FrameView &frame, size_t index, char *output, size_t capacity);

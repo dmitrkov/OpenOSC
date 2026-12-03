@@ -223,8 +223,8 @@ void DecoderProperties::value(unsigned i, char *output, size_t capacity) const {
         std::snprintf(output, capacity, "%u.%u %%", unsigned(number(i)) / 10u, unsigned(number(i)) % 10u);
         return;
     case R::Threshold1: case R::Threshold2: case R::Difference: case R::Hysteresis: {
-        // In the line's channel unit (GitHub #324): CH2's for its threshold, else the first line read.
-        const unsigned c = row(i) == R::Threshold2 || (row(i) == R::Hysteresis && !(s.sources() & 1)) ? 1 : 0;
+        // In the line's channel unit (GitHub #324): CH2's for its threshold, CH1's for the difference.
+        const unsigned c = row(i) == R::Threshold2 ? 1 : row(i) == R::Hysteresis ? s.hysteresisChannel() : 0;
         TableText::millivolts(number(i), output, unsigned(capacity), scope::ProbeAttenuation::unit(probes_[c]));
         return;
     }
