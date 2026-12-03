@@ -2,6 +2,9 @@
 #include <cstdint>
 
 namespace openosc::scope {
+// What a probe measures (GitHub #324). A current probe (a clamp) gives a voltage per ampere: its ratio
+// is in amperes per volt, so the same scaling reads amperes.
+enum class ProbeKind : uint8_t { Voltage, Current, Count };
 // Probe presets shared by the channel editor and SCPI, in ascending order. Stored ratios remain
 // numeric. A preset scales the readings only. The 10000:1 preset supports high-voltage probes
 // such as the Hantek HT25 (issue #97).

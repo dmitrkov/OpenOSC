@@ -8,6 +8,7 @@
 #include "openosc/acquisition/analysis.hpp"
 #include "openosc/acquisition/readouts.hpp"
 #include "openosc/acquisition/record_depths.hpp"
+#include "openosc/acquisition/probe_attenuation.hpp"
 #include "openosc/settings/meter_appearance.hpp"
 #include "openosc/settings/scope_appearance.hpp"
 #include "openosc/settings/screen_arrangement.hpp"
@@ -53,6 +54,8 @@ struct ScopePreferences {
     uint8_t triggerVideoEvent() const { return triggerVideo & 7; }
     uint8_t triggerVideoStandard() const { return triggerVideo >> 3 & 1; }
     void triggerVideoMode(uint8_t standard, uint8_t event) { triggerVideo = uint8_t((standard & 1) << 3 | (event & 7)); }
+    // Each channel's scope::ProbeKind (GitHub #324), also in the tail padding. Files without it: Voltage.
+    uint8_t probeKind[2] = {0, 0};
     bool valid() const;
 };
 struct MeterPreferences {

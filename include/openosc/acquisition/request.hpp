@@ -2,6 +2,7 @@
 #include "openosc/acquisition/analysis.hpp"
 #include "openosc/acquisition/frontend.hpp"
 #include "openosc/acquisition/record_depths.hpp"
+#include "openosc/acquisition/probe_attenuation.hpp"
 
 namespace openosc {
 struct ScopeRequest {
@@ -11,6 +12,7 @@ struct ScopeRequest {
     // Record memory: total 8-bit points of the enabled channels (RecordBudget), not per channel.
     uint32_t recordPoints = scope::RecordBudget::Default;
     uint32_t probeNumerator[2] = {1, 1}, probeDenominator[2] = {1, 1};
+    scope::ProbeKind probeKind[2] = {scope::ProbeKind::Voltage, scope::ProbeKind::Voltage};
     bool rollAuto=true;
     bool longerRecord = true;
     // A qualified trigger needs a bounded record with the history around its candidate.
@@ -40,7 +42,8 @@ struct ScopeRequest {
         for (unsigned c = 0; c < 2; ++c)
             if (frontend.range[c] != other.frontend.range[c] || frontend.position[c] != other.frontend.position[c] ||
                 frontend.coupling[c] != other.frontend.coupling[c] || frontend.enabled[c] != other.frontend.enabled[c] ||
-                probeNumerator[c] != other.probeNumerator[c] || probeDenominator[c] != other.probeDenominator[c]) return false;
+                probeNumerator[c] != other.probeNumerator[c] || probeDenominator[c] != other.probeDenominator[c] ||
+                probeKind[c] != other.probeKind[c]) return false;
         return true;
     }
 };

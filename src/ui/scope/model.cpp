@@ -98,7 +98,8 @@ bool Model::project(const scope::FrameView &frame, unsigned width, unsigned heig
         context = context || a.enabled != b.enabled || a.calibrated != b.calibrated ||
                 a.millivoltsPerDivision != b.millivoltsPerDivision || a.probeNumerator != b.probeNumerator ||
                 a.probeDenominator != b.probeDenominator || a.voltsPerCode != b.voltsPerCode ||
-                a.zeroCode != b.zeroCode || a.analogPosition != b.analogPosition || a.coupling != b.coupling;
+                a.zeroCode != b.zeroCode || a.analogPosition != b.analogPosition || a.coupling != b.coupling ||
+                a.probeKind != b.probeKind;
     }
     bool reset = context || width != viewport_.width || height != viewport_.height;
     const auto &edge = m.triggerEdge, &before = metadata_.triggerEdge; // What the crossing is found for (#34).
