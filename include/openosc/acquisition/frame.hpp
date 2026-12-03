@@ -43,6 +43,7 @@ struct ChannelMetadata {
     bool enabled = true, calibrated = false;
     // A signed code at the probe tip: (code - zero) * volts per code * probe; false uncalibrated.
     bool volts(int16_t code, double &output) const;
+    const char *unit() const { return ProbeAttenuation::unit(probeKind); } // Of the readings: V or A.
 };
 // The edge a record's triggerIndex was found for: its source, slope and level code (GitHub #34: a view
 // places the crossing between triggerIndex - 1 and triggerIndex on the curve it draws, TriggerPhase).

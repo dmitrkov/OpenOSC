@@ -10,8 +10,8 @@ namespace openosc::ui {
 namespace {
 // A voltage probe as its ratio ("10:1"); a current probe as its sensitivity ("10mV/A").
 void probe(scope::ProbeKind kind, uint32_t numerator, uint32_t denominator, char *output, size_t capacity) {
-    if (kind == scope::ProbeKind::Current) plot::Format::quantity(double(denominator) / numerator, "V/A", output, capacity);
-    else std::snprintf(output, capacity, "%lu:%lu", (unsigned long)numerator, (unsigned long)denominator);
+    if (kind != scope::ProbeKind::Current || !plot::Format::sensitivity(numerator, denominator, output, capacity))
+        std::snprintf(output, capacity, "%lu:%lu", (unsigned long)numerator, (unsigned long)denominator);
 }
 } // namespace
 PropertyKind ChannelEditor::kind(unsigned row) const {

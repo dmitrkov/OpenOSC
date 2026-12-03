@@ -22,6 +22,13 @@ public:
     static constexpr const char *Units[] = {"Hz", "V", "V", "s", "V", "V", "V", "V", "%", "", "", "Hz", "V", "V", "V"};
     static_assert(sizeof Names / sizeof *Names == unsigned(Measurement::Count) && sizeof Tags / sizeof *Tags == unsigned(Measurement::Count) &&
                   sizeof Units / sizeof *Units == unsigned(Measurement::Count));
+    // A channel's readout: a quantity in volts reads in the probe's unit, Vpp as Ipp (GitHub #324).
+    static const char *unit(unsigned kind, ProbeKind probe) {
+        return Units[kind][0] == 'V' && !Units[kind][1] ? ProbeAttenuation::unit(probe) : Units[kind];
+    }
+    static const char *tag(unsigned kind, ProbeKind probe) {
+        return probe == ProbeKind::Current && kind == unsigned(Measurement::PeakToPeak) ? "Ipp" : Tags[kind];
+    }
     static Measurements calculate(const SignalSummary &summary, const ChannelMetadata &channel,const CounterReading *counter=nullptr);
     bool value(Measurement kind, double &output) const {
         const auto i = unsigned(kind);

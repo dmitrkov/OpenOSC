@@ -166,6 +166,7 @@ void ScopeFooter::readoutPanel(unsigned p) {
             }
         } else {
             if (!model_) continue;
+            item.probe = model_->metadata().channels[c].probeKind;
             const auto measurement = scope::Measurement(kind);
             item.valid = computed && result_.values[c].value(measurement, item.value);
             if (item.valid) {

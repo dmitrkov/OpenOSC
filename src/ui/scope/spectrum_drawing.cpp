@@ -47,7 +47,8 @@ void Painter::spectrum() {
     if (!dbfs) {
         const auto &channel=model_.metadata().channels[options.channel];
         const double factor=channel.calibrated ? channel.voltsPerCode*channel.probeNumerator/channel.probeDenominator : 1;
-        Format::quantity(result.maximum/.85*factor,channel.calibrated ? "Vpk" : "cnt",value,sizeof value,3);
+        const char *peak=channel.probeKind==scope::ProbeKind::Current ? "Apk" : "Vpk";
+        Format::quantity(result.maximum/.85*factor,channel.calibrated ? peak : "cnt",value,sizeof value,3);
     }
     // The top line: 0 Hz left, the header centred, the span's end right; the trace's lower edge stays clear.
     spectrumLabels_=SpectrumLabels::of(width,height,w,lw,hw,dbfs,dbfs ? 0 : ui::Elements::textWidth(value)+2,noteHeight_);
