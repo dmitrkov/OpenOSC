@@ -70,8 +70,29 @@ void test_hysteresis_in_the_first_line_unit() {
     TEST_ASSERT_EQUAL_UINT(0, s.hysteresisChannel());
 }
 
+// Two lines read together (a difference, I2C, SPI, MDIO) need one probe type: volts minus amperes is
+// nothing, and one hysteresis would be volts on one line and amperes on the other.
+void test_two_lines_need_one_probe_type() {
+    using K = scope::ProbeKind;
+    Settings s;
+    s.protocol = Protocol::I2c;
+    TEST_ASSERT_TRUE(s.oneProbeType(K::Voltage, K::Voltage));
+    TEST_ASSERT_TRUE(s.oneProbeType(K::Current, K::Current));
+    TEST_ASSERT_FALSE(s.oneProbeType(K::Voltage, K::Current));
+    TEST_ASSERT_FALSE(s.oneProbeType(K::Current, K::Voltage));
+    s.protocol = Protocol::Can;
+    s.can.source = CanSource::Difference;
+    TEST_ASSERT_FALSE(s.oneProbeType(K::Voltage, K::Current));
+    s.can.source = CanSource::RxdCh1; // One line: the other channel's probe does not matter.
+    TEST_ASSERT_TRUE(s.oneProbeType(K::Current, K::Voltage));
+    s.protocol = Protocol::Uart;
+    s.channel = 1;
+    TEST_ASSERT_TRUE(s.oneProbeType(K::Voltage, K::Current));
+}
+
 int main() {
     UNITY_BEGIN();
+    RUN_TEST(test_two_lines_need_one_probe_type);
     RUN_TEST(test_levels_in_the_channel_unit);
     RUN_TEST(test_csv_names_milliamperes);
     RUN_TEST(test_hysteresis_in_the_first_line_unit);

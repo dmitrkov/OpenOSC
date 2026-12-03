@@ -1581,6 +1581,7 @@
         "decoder_threshold": "{pair} seuil",
         "decoder_hysteresis": "Hystérésis",
         "decoder_hysteresis_mv": "Hystérésis mV",
+        "decoder_hysteresis_ma": "Hystérésis mA",
         "decoder_min_pulse": "Impulsion min",
         "decoder_detect_baud": "Détecter débit",
         "decoder_point": "point {point}",
@@ -1614,6 +1615,10 @@
         "decoder_auto_floor": {
             "full": "Auto ({percent} %, min {volts} V)"
         },
+        "decoder_manual_milliamperes": "Manuel (mA)",
+        "decoder_auto_floor_amperes": {
+            "full": "Auto ({percent} %, min {amperes} A)"
+        },
         "decoder_auto_swing": "Auto ({percent} % de l'excursion)",
         "decoder_live_refused": "En direct pas encore disponible : Complet",
         "decode_decoding_record": "Décodage de l'acquisition...",
@@ -1625,6 +1630,7 @@
         "decode_bit_time": "Durée bit hors plage à cette Fs",
         "decode_unsupported": "Non décodé par ce micrologiciel",
         "decode_coupling": "Source couplée AC : régler CH1 et CH2 sur DC",
+        "decode_probe_types": "Lignes en V et en A : un même Type sur CH1 et CH2",
         "gain_apply_to_tip": {
             "full": "Appliquer {volts} à la pointe CH{channel}"
         },

@@ -1,6 +1,5 @@
 #pragma once
 #include "openosc/decode/settings.hpp"
-#include "openosc/acquisition/probe_attenuation.hpp"
 #include "openosc/ui/editors/property_list.hpp"
 
 namespace openosc::ui {
@@ -42,6 +41,8 @@ public:
     const char *baudHint() const { return hint_; }
     // The channels' probe types: a current probe's levels read in A (GitHub #324). Set by the controller.
     void probes(const scope::ProbeKind (&kinds)[2]) { probes_[0] = kinds[0]; probes_[1] = kinds[1]; }
+    // The hysteresis (one width for every line) is in milliamperes: its channel is a current probe's.
+    bool amperes() const { return probes_[settings_.hysteresisChannel()] == scope::ProbeKind::Current; }
     unsigned index(Row row) const; // The row's index in this protocol's list (count() when it has none).
     Row row(unsigned index) const { return rows_[index < count_ ? index : 0]; }
     const char *title() const override { return tr(TextId::DecoderTitle); }
