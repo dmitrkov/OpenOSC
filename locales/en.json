@@ -838,6 +838,15 @@
         "channel": "Channel",
         "coupling": "Coupling",
         "probe": "Probe",
+        "probe_type": {
+            "full": "Type",
+            "note": "Channel menu, above Probe: what the probe measures, Voltage or Current"
+        },
+        "probe_voltage": "Voltage",
+        "probe_current": {
+            "full": "Current",
+            "note": "Electric current, for a current probe (clamp)"
+        },
         "scale_per_division": "Scale / div",
         "analog_zero": "Analog zero",
         "invert": "Invert",
