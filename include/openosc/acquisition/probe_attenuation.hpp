@@ -2,6 +2,9 @@
 #include <cstdint>
 
 namespace openosc::scope {
+// What a probe measures (GitHub #324). A current probe (a clamp) gives a voltage per ampere: its ratio
+// is in amperes per volt, so the same scaling reads amperes.
+enum class ProbeKind : uint8_t { Voltage, Current, Count };
 // Probe presets shared by the channel editor and SCPI, in ascending order. Stored ratios remain
 // numeric. A preset scales the readings only. The 10000:1 preset supports high-voltage probes
 // such as the Hantek HT25 (issue #97).
@@ -11,8 +14,21 @@ public:
     // The largest numerator a saved ratio may have (the denominator keeps its own 1000 limit).
     static constexpr uint32_t MaximumNumerator = 10000;
     static constexpr unsigned Count = sizeof Values / sizeof Values[0];
-    static constexpr bool contains(double factor) {
-        for (auto value : Values) if (value == factor) return true;
+    // Current probe presets in amperes per volt, ascending: 100, 10 and 1 mV/A.
+    static constexpr uint32_t CurrentValues[] = {10, 100, 1000};
+    static constexpr unsigned CurrentCount = sizeof CurrentValues / sizeof CurrentValues[0];
+    static constexpr const uint32_t *values(ProbeKind kind) { return kind == ProbeKind::Current ? CurrentValues : Values; }
+    static constexpr unsigned count(ProbeKind kind) { return kind == ProbeKind::Current ? CurrentCount : Count; }
+    // A saved ratio's preset among the type's presets; count(kind) when it is none of them.
+    static constexpr unsigned index(ProbeKind kind, uint32_t numerator, uint32_t denominator) {
+        for (unsigned i = 0; i < count(kind); ++i)
+            if (denominator == 1 && numerator == values(kind)[i]) return i;
+        return count(kind);
+    }
+    // The unit a channel's readings are in.
+    static constexpr const char *unit(ProbeKind kind) { return kind == ProbeKind::Current ? "A" : "V"; }
+    static constexpr bool contains(ProbeKind kind, double factor) {
+        for (unsigned i = 0; i < count(kind); ++i) if (values(kind)[i] == factor) return true;
         return false;
     }
     // The adjacent preset to a saved ratio, wrapping at either end. Comparing fractions keeps
@@ -29,12 +45,14 @@ public:
     }
 };
 // step() and the editor's option order rely on ascending presets that a saved ratio may hold.
-static_assert([] {
+template<unsigned N> constexpr bool ascendingPresets(const uint32_t (&values)[N]) {
     uint32_t previous = 0;
-    for (const uint32_t value : ProbeAttenuation::Values) {
+    for (const uint32_t value : values) {
         if (value <= previous || value > ProbeAttenuation::MaximumNumerator) return false;
         previous = value;
     }
     return true;
-}(), "Probe presets must ascend within the saved ratio limit");
+}
+static_assert(ascendingPresets(ProbeAttenuation::Values) && ascendingPresets(ProbeAttenuation::CurrentValues),
+              "Probe presets must ascend within the saved ratio limit");
 } // namespace openosc::scope

@@ -1,5 +1,6 @@
 // The main screens in every language of locales/languages.json, drawn by the real views
-// (scripts/test_ui_screens.py builds and runs this): Scope with a record, its FFT and Trigger panel,
+// (scripts/test_ui_screens.py builds and runs this): Scope with a record, its FFT and Trigger panel, a
+// current probe's channel (its record, channel menu and the notice of a voltage-only tool),
 // the DMM digital, analog and live trend, the generator and its Wave panel, the Bode plot, results and table, the
 // decoder's panel, table and strip with decoded events, and a long notice.
 // Gate for each language: no critical overflow (a setting, value, reading, state or warning that does
@@ -17,6 +18,7 @@
 #include "openosc/ui/editors/generator_editor.hpp"
 #include "openosc/ui/editors/meter_properties.hpp"
 #include "openosc/ui/editors/meter_voltage_warning_properties.hpp"
+#include "openosc/ui/editors/scope_editor.hpp"
 #include "openosc/ui/editors/trigger_editor.hpp"
 #include <algorithm>
 #include <cmath>
@@ -400,6 +402,13 @@ int main(int argc, char **argv) {
     for (auto &channel : metadata.channels) { channel.enabled = channel.calibrated = true; channel.voltsPerCode = .01; channel.millivoltsPerDivision = 500; }
     const uint16_t *banks[] = {samples, nullptr, nullptr, nullptr};
     const scope::FrameView frame(metadata, banks, Samples);
+    // The same record with a current probe at 100 mV/A on CH1 (GitHub #324), the widest sensitivity label.
+    auto currentMetadata = metadata;
+    currentMetadata.channels[0].probeKind = scope::ProbeKind::Current;
+    currentMetadata.channels[0].probeNumerator = 10;
+    const scope::FrameView currentFrame(currentMetadata, banks, Samples);
+    ScopeRequest currentRequest;
+    currentRequest.setProbeKind(0, scope::ProbeKind::Current);
     static scope::BodePoint points[21];
     for (unsigned i = 0; i < 21; ++i) {
         points[i].frequencyHz = float(10 * std::pow(10, i / 5.0)); points[i].gainDb = float(-.5 * i); points[i].phaseDeg = float(-4.0 * i);
@@ -492,6 +501,22 @@ int main(int argc, char **argv) {
         trigger.calibration(metadata);
         view.properties(trigger, 0);
         shot(display);
+        // A current probe on CH1: its scale, probe and readouts in amperes; the channel menu's Type and Probe.
+        fresh();
+        begin("scope-current");
+        view.measurement(state);
+        view.scopeSettings(currentMetadata, 0); // The next capture's, as the device passes it.
+        view.capture(currentFrame, false, 0, DataStatus::Ok);
+        shot(display);
+        begin("scope-channel-current");
+        ui::ChannelEditor channel;
+        channel.begin(currentRequest, view.waveform().options(), 0);
+        view.properties(channel, ui::ChannelEditor::Probe);
+        shot(display);
+        begin("notice-current-probe");
+        view.notify(Tooltip::Unavailable, tr(TextId::MsgNeedsVoltageProbe), lv_tick_get());
+        shot(display);
+        view.service(lv_tick_get() + 10000);
         fresh();
         view.measurement(state);
         auto options = view.waveform().options();

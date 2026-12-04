@@ -24,8 +24,8 @@ protected:
 class ChannelEditor final : public ScopeEditor {
 public:
     // Trace brightness (GitHub #86), Density and its colour (GitHub #85) are the view's, as Invert;
-    // the last row selects a duration for Colors or a colour for Mono.
-    enum Row : unsigned { Channel, Enabled, Coupling, Probe, Scale, Zero, Invert, TraceBrightness, Density, DensityDetail, Fields };
+    // the last row selects a duration for Colors or a colour for Mono. ProbeType: Voltage or Current (GitHub #324).
+    enum Row : unsigned { Channel, Enabled, Coupling, ProbeType, Probe, Scale, Zero, Invert, TraceBrightness, Density, DensityDetail, Fields };
     void channelView(plot::ChannelView view) { view_ = view; }
     const char *title() const override { return tr(TextId::ChannelTitle); }
     int softKey() const override { return 0; } // F1: the channel's card.
