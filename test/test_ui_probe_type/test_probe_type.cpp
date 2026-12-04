@@ -19,7 +19,7 @@ std::string encode(const Preferences &prefs) {
 }
 Preferences parse(const std::string &json) {
     Preferences prefs;
-    prefs.scope.probeKind[0] = prefs.scope.probeKind[1] = uint8_t(scope::ProbeKind::Current); // The file replaces it.
+    for (unsigned c = 0; c < 2; ++c) prefs.scope.probeKind(c, scope::ProbeKind::Current); // The file replaces it.
     TEST_ASSERT_TRUE_MESSAGE(PreferencesJson::parse(json.data(), json.size(), prefs), "settings refused");
     return prefs;
 }
@@ -42,7 +42,7 @@ void test_voltage_is_written_as_older_files() {
     const auto json = encode(prefs);
     TEST_ASSERT_TRUE(json.find("probe_type") == std::string::npos);
     const auto read = parse(json);
-    for (unsigned c = 0; c < 2; ++c) TEST_ASSERT_EQUAL_UINT8(uint8_t(scope::ProbeKind::Voltage), read.scope.probeKind[c]);
+    for (unsigned c = 0; c < 2; ++c) TEST_ASSERT_EQUAL_UINT8(uint8_t(scope::ProbeKind::Voltage), uint8_t(read.scope.probeKind(c)));
     TEST_ASSERT_EQUAL_UINT32(10, read.scope.probeNumerator[0]);
     TEST_ASSERT_TRUE(read.valid());
 }
@@ -50,11 +50,11 @@ void test_voltage_is_written_as_older_files() {
 void test_current_round_trips_per_channel() {
     for (unsigned c = 0; c < 2; ++c) {
         Preferences prefs;
-        prefs.scope.probeKind[c] = uint8_t(scope::ProbeKind::Current);
+        prefs.scope.probeKind(c, scope::ProbeKind::Current);
         prefs.scope.probeNumerator[c] = 100; // 10 mV/A.
         const auto read = parse(encode(prefs));
-        TEST_ASSERT_EQUAL_UINT8(uint8_t(scope::ProbeKind::Current), read.scope.probeKind[c]);
-        TEST_ASSERT_EQUAL_UINT8(uint8_t(scope::ProbeKind::Voltage), read.scope.probeKind[c ^ 1]);
+        TEST_ASSERT_EQUAL_UINT8(uint8_t(scope::ProbeKind::Current), uint8_t(read.scope.probeKind(c)));
+        TEST_ASSERT_EQUAL_UINT8(uint8_t(scope::ProbeKind::Voltage), uint8_t(read.scope.probeKind(c ^ 1)));
         TEST_ASSERT_EQUAL_UINT32(100, read.scope.probeNumerator[c]);
         TEST_ASSERT_TRUE(read.valid());
     }
@@ -62,19 +62,23 @@ void test_current_round_trips_per_channel() {
 
 void test_unknown_values_read_as_voltage() {
     Preferences prefs;
-    prefs.scope.probeKind[0] = uint8_t(scope::ProbeKind::Current);
+    prefs.scope.probeKind(0, scope::ProbeKind::Current);
     prefs.brightness = 41;
     const auto json = encode(prefs);
     for (const char *value : {"\"probe_type\": \"power\"", "\"probe_type\": 1", "\"probe_type\": null", "\"probe_type\": \"\""}) {
         const auto read = parse(replaced(json, key(json), value));
-        TEST_ASSERT_EQUAL_UINT8_MESSAGE(uint8_t(scope::ProbeKind::Voltage), read.scope.probeKind[0], value);
+        TEST_ASSERT_EQUAL_UINT8_MESSAGE(uint8_t(scope::ProbeKind::Voltage), uint8_t(read.scope.probeKind(0)), value);
         TEST_ASSERT_EQUAL_UINT32(41, read.brightness); // The other settings are kept.
     }
 }
 
 void test_invalid_type_is_not_valid() {
     Preferences prefs;
-    prefs.scope.probeKind[1] = uint8_t(scope::ProbeKind::Count);
+    for (unsigned c = 0; c < 2; ++c) prefs.scope.probeKind(c, scope::ProbeKind::Current);
+    TEST_ASSERT_TRUE(prefs.valid());
+    prefs.scope.probeKind(1, scope::ProbeKind::Voltage); // One channel's bit, the other's kept.
+    TEST_ASSERT_EQUAL_UINT8(uint8_t(scope::ProbeKind::Current), uint8_t(prefs.scope.probeKind(0)));
+    prefs.scope.probeKindBits = 4; // A bit no channel has.
     TEST_ASSERT_FALSE(prefs.valid());
 }
 

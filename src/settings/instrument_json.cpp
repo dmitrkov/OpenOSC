@@ -464,7 +464,9 @@ bool InstrumentJson::parse(JsonObjectConst scope, JsonObjectConst meter, Prefere
             if (!boolean(channel, "enabled", s.enabled[c]) || !choice(channel, "coupling", s.coupling[c], couplings) ||
                 !number(channel, "position", s.position[c]) || !number(channel, "probe_numerator", s.probeNumerator[c]) ||
                 !number(channel, "probe_denominator", s.probeDenominator[c])) return false;
-            option(channel, "probe_type", s.probeKind[c], probeKinds); // Unknown (a newer type): Voltage.
+            auto kind = scope::ProbeKind::Voltage;
+            option(channel, "probe_type", kind, probeKinds); // Unknown (a newer type): Voltage.
+            s.probeKind(c, kind);
         }
     }
     if (scope.containsKey("trigger")) {
@@ -528,7 +530,7 @@ void InstrumentJson::encode(JsonObject scope, JsonObject meter, const Preference
         channel["enabled"] = bool(s.enabled[c]); channel["coupling"] = couplings[s.coupling[c]];
         channel["position"] = s.position[c]; channel["probe_numerator"] = s.probeNumerator[c];
         channel["probe_denominator"] = s.probeDenominator[c];
-        if (s.probeKind[c]) channel["probe_type"] = probeKinds[s.probeKind[c]]; // Absent: voltage.
+        if (s.probeKind(c) != scope::ProbeKind::Voltage) channel["probe_type"] = probeKinds[unsigned(s.probeKind(c))]; // Absent: voltage.
     }
     auto trigger = scope.createNestedObject("trigger");
     trigger["source"] = s.triggerSource; trigger["edge"] = edges[s.triggerEdge];
