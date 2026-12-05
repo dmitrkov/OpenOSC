@@ -25,7 +25,7 @@ bool PreferencesFile::load() {
     // foreign_ only with the values it came with: a failed reload keeps the one the file still has.
     char found[PreferencesJson::ForeignLanguageBytes] = "";
     const auto take = [&] { values_ = candidate; std::memcpy(foreign_, found, sizeof found); unread_ = false; };
-    // A valid primary: read only, nothing written (SETCOPY is written by save(), the shutdown's).
+    // A valid primary: read only, nothing written (SETCOPY is written by keepCopy(), at power-off).
     if (readValid(Path, candidate, storageError, found)) { take(); return true; }
     if (storageError) { error_ = TextId::MsgCannotReadSettingsJson; return false; }
     FILINFO info{};
@@ -56,7 +56,9 @@ bool PreferencesFile::load() {
     }
     if (!restored_) foreign_[0] = 0; // The defaults: no file had a language to keep.
     unread_ = false; // Read: none was valid, so the defaults are what the disk holds.
-    return save(values_);
+    if (!save(values_)) return false;
+    keepCopy();
+    return true;
 }
 bool PreferencesFile::save(const Preferences& values) {
     // Never read (fork #18): these values are not the disk's, and writing them would replace its own.
@@ -65,18 +67,22 @@ bool PreferencesFile::save(const Preferences& values) {
     error_ = TextId::Count;
     if (!fs_.mounted() || storage::ensureDirectory(storage::Layout::Settings) != FR_OK) { error_ = TextId::MsgSettingsDiskIsNotAvailable; return false; }
     {
-        JsonWorkspace::Text json; // Off the stack (JsonWorkspace); released before backup() takes it.
+        JsonWorkspace::Text json; // Off the stack (JsonWorkspace).
         const size_t bytes = json ? PreferencesJson::encode(values, json.data(), PreferencesJson::MaxBytes + 1, true, foreign_) : 0;
         if (!bytes || !JsonFiles::write(Path, json.data(), bytes)) { error_ = TextId::MsgCannotSaveSettingsJson; return false; }
     }
     if (values.language != i18n::English) foreign_[0] = 0; // Saved: a language chosen here replaces a newer one's.
     values_ = values;
-    Preferences check; bool storageError = false; // The copy only from a file that reads back valid.
-    if (readValid(Path, check, storageError)) backup(); // At the save (power-off), not as a boot-time NOR write.
     return true;
 }
-// After a save whose file reads back valid (the shutdown's, or the start-up repair of a missing or invalid
-// primary); written only when it differs. Never on an ordinary load.
+// SETCOPY: at power-off and the Recovery handoff, whether or not a save was pending (a running save
+// before it wrote the settings), and after the start-up repair; never by a running save, which would
+// wear the copy with the file. Only from a file that reads back valid; written only when it differs.
+void PreferencesFile::keepCopy() {
+    if (unread_ || !fs_.mounted()) return;
+    Preferences check; bool storageError = false;
+    if (readValid(Path, check, storageError)) backup();
+}
 void PreferencesFile::backup() {
     JsonWorkspace::Text json;
     const size_t bytes = json ? PreferencesJson::encode(values_, json.data(), PreferencesJson::MaxBytes + 1, true, foreign_) : 0;

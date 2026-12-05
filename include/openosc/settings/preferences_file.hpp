@@ -15,7 +15,8 @@ public:
     // The JSON; when it is missing or invalid (archived as settings.bad.NNNN.json), the valid previous
     // copy, else the defaults, written as the new JSON. A read error keeps the defaults and writes nothing.
     bool load();
-    bool save(const Preferences& values); // False only when the JSON was not written.
+    bool save(const Preferences& values); // False only when the JSON was not written. Not SETCOPY: keepCopy().
+    void keepCopy(); // SETCOPY from the saved file, when it differs: power-off and the Recovery handoff.
     void forgetForeignLanguage() { foreign_[0] = 0; } // Settings > Restore defaults: English is meant.
     const Preferences& values() const { return values_; }
     // The last failure in the language in force when it is read (nullptr: none): a message kept on
