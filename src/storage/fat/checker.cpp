@@ -12,7 +12,7 @@ void Checker::mark(uint32_t cluster, bool set) {
 // from the raw metadata, plus the reserved entries, the traversal and the orphan bitmap.
 bool Checker::traverse(bool linked) {
     hasLabel_ = hasRoot_ = false;
-    freeRootEntries_ = 0;
+    freeRootEntries_ = labelSector_ = rootEntrySector_ = rootSlot_ = 0;
     std::memset(bitmap_, 0, sizeof bitmap_);
     if (!reserved() || !directory(volume_.geometry().rootCluster, true, 0, false)) return false;
     for (uint32_t i = 0; linked && i < topCount_; ++i) {
@@ -78,6 +78,9 @@ bool Checker::check() {
     }
     if (!traverse() || !orphans()) return false;
     report_.mirrorRestorable = restorable;
+    // Only where a root sector is the erase block: the factory boot rewrites the label's block whole.
+    report_.rootBesideLabel = hasLabel_ && rootEntrySector_ && rootEntrySector_ == labelSector_
+        && g.sectorBytes == volume_.eraseBlockSize();
     if (!volume_.read(g.start, buffer_)) return false;
     const unsigned extended = g.bits == 32 ? 66 : 38;
     const unsigned labelOffset = g.bits == 32 ? 71 : 43;

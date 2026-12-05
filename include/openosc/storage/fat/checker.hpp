@@ -9,7 +9,10 @@ struct Report {
     // What repair links back into the root: lost folders that hold anything (FOUND.nnn, or /openosc when
     // that is the one lost) and lost file chains (FILEnnnn.CHK). Lost empty folders are freed.
     uint32_t lostDirectories = 0, lostFiles = 0;
-    bool restoresOpenosc = false;
+    // restoresOpenosc: /openosc has no root entry and exactly one lost folder is it (a child of the root
+    // with its subfolders). rootMissing: no /openosc entry while lost folders remain. rootBesideLabel:
+    // /openosc's entry shares the root sector with the label, the erase block the factory boot rewrites.
+    bool restoresOpenosc = false, rootMissing = false, rootBesideLabel = false;
     uint32_t chainErrors = 0, invalidEntries = 0, mirrorErrors = 0;
     // Mismatching FAT sector pairs with an erased tail on exactly one side.
     uint32_t erasedFatSectors = 0;
@@ -23,6 +26,9 @@ struct Report {
     bool needsExplicitRepair() const { return blocked() || erasedEntries || directorySizes || lostClusters || info; }
     uint32_t fixes() const { return erasedEntries + directorySizes + lostClusters + dirty + label + info; }
 };
+// What healRoot() did: nothing to do, /openosc linked back, its entry moved out of the label's sector,
+// or nothing written because the volume needs an explicit check (blocked, or no single lost /openosc).
+enum class RootHeal : uint8_t { None, Restored, Moved, Damaged };
 class Observer {
 public:
     virtual void checkpoint() {} // Progress without redrawing between the scan's reported phases.
@@ -42,6 +48,11 @@ public:
     // FILEnnnn.CHK. Only lost empty folders are freed. Refused before any write when the root has too few
     // free entries.
     bool repair(uint32_t expectedFingerprint);
+    // At every start, before anything creates /openosc: links a lost /openosc back (restoresOpenosc), or
+    // moves its entry out of the label's root sector (rootBesideLabel), always into a sector the factory
+    // boot does not rewrite. Writes nothing when the volume is blocked or rootMissing remains (Damaged).
+    // A cut between its two writes leaves either entry or none, never both: the next start finishes it.
+    bool healRoot(RootHeal& result);
     // Host FAT drivers leave the dirty flag after a session ended without unmount, and the factory boot
     // renames the volume in the root entry only (f_setlabel), so BPB and root labels disagree. Repairs
     // exactly these two after a full check found nothing else (nothing blocked, no entries, sizes,
@@ -73,6 +84,9 @@ private:
     bool rootSector(uint32_t index, uint32_t& sector);
     bool rootHas(const uint8_t* name, bool& has);
     bool place(const uint8_t* entry);
+    bool folderEntry(uint32_t cluster, uint8_t* entry);
+    bool openoscEntry(uint32_t cluster, uint8_t* entry);
+    bool linkOutsideLabel(const uint8_t* entry, bool move);
     bool metadata();
     static bool erasedTail(const uint8_t* target, const uint8_t* source, uint32_t bytes);
     bool reserved();
@@ -94,7 +108,9 @@ private:
     Crc32 fingerprint_;
     const char* error_ = nullptr;
     bool hasLabel_ = false, hasRoot_ = false; // hasRoot_: the root has an OPENOSC entry, file or folder.
-    uint32_t freeRootEntries_ = 0, topCount_ = 0, emptyClusters_ = 0;
+    uint32_t freeRootEntries_ = 0, topCount_ = 0, emptyClusters_ = 0, openoscTop_ = 0;
+    // Root sectors (absolute) of the label and of /openosc's folder entry (rootSlot_ in it); 0: none.
+    uint32_t labelSector_ = 0, rootEntrySector_ = 0, rootSlot_ = 0;
     uint32_t tops_[MaxTops]{};
     uint8_t label_[11]{};
     alignas(4) uint8_t buffer_[4096];
