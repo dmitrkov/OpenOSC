@@ -20,24 +20,35 @@ bool equal(const char *json, size_t bytes, const char *text) { return bytes == s
 // Read only (JsonFiles::read): unlike the theme and calibration profiles, nothing is archived.
 BootGuard::State BootGuard::read() {
     if (!fs_.mounted()) return State::Unreadable;
+    // BOOT's pair; with neither there, the pair an older build left in SETTINGS.
+    State state = State::Clear;
+    if (read(storage::Layout::BootGuardFile, storage::Layout::BootGuardPrevious, state)) return state;
+    read(storage::Layout::BootGuardOld, storage::Layout::BootGuardOldPrevious, state);
+    return state;
+}
+// False: neither file is there (state Clear).
+bool BootGuard::read(const char *path, const char *previous, State &state) {
     char json[64];
     size_t bytes = 0;
-    switch (JsonFiles::read(storage::Layout::BootGuardFile, json, sizeof json, bytes)) {
-    case JsonFiles::ReadResult::StorageError: return State::Unreadable;
-    case JsonFiles::ReadResult::BadSize: return State::Pending;
+    switch (JsonFiles::read(path, json, sizeof json, bytes)) {
+    case JsonFiles::ReadResult::StorageError: state = State::Unreadable; return true;
+    case JsonFiles::ReadResult::BadSize: state = State::Pending; return true;
     case JsonFiles::ReadResult::Complete:
-        return equal(json, bytes, Confirmed) || equal(json, bytes, Stopped) ? State::Clear : State::Pending;
+        state = equal(json, bytes, Confirmed) || equal(json, bytes, Stopped) ? State::Clear : State::Pending;
+        return true;
     case JsonFiles::ReadResult::Missing: break;
     }
     // No current file: only a previous one means a write was cut between its renames.
-    switch (JsonFiles::read(storage::Layout::BootGuardPrevious, json, sizeof json, bytes)) {
-    case JsonFiles::ReadResult::Missing: return State::Clear;
-    case JsonFiles::ReadResult::StorageError: return State::Unreadable;
-    default: return State::Pending;
+    switch (JsonFiles::read(previous, json, sizeof json, bytes)) {
+    case JsonFiles::ReadResult::Missing: state = State::Clear; return false;
+    case JsonFiles::ReadResult::StorageError: state = State::Unreadable; return true;
+    default: state = State::Pending; return true;
     }
 }
+// The older pair in SETTINGS is left as it is: no erase there, and an older build started again finds
+// the state it last wrote.
 bool BootGuard::write(const char *text) {
-    return fs_.mounted() && storage::ensureDirectory(storage::Layout::Settings) == FR_OK &&
+    return fs_.mounted() && storage::ensureDirectory(storage::Layout::Boot) == FR_OK &&
            JsonFiles::write(storage::Layout::BootGuardFile, text, std::strlen(text));
 }
 bool BootGuard::arm() { return write(Starting); }
