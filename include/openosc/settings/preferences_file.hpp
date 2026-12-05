@@ -34,5 +34,8 @@ private:
     char foreign_[PreferencesJson::ForeignLanguageBytes]{};
     TextId error_ = TextId::Count;
     bool repaired_ = false, restored_ = false;
+    // A load that could not read the files (not mounted, storage error, busy): save() writes nothing
+    // until a load reads them, or the defaults would replace settings still on the disk (fork #18).
+    bool unread_ = true;
 };
 }

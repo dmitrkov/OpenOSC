@@ -24,7 +24,7 @@ bool PreferencesFile::load() {
     Preferences candidate;
     // foreign_ only with the values it came with: a failed reload keeps the one the file still has.
     char found[PreferencesJson::ForeignLanguageBytes] = "";
-    const auto take = [&] { values_ = candidate; std::memcpy(foreign_, found, sizeof found); };
+    const auto take = [&] { values_ = candidate; std::memcpy(foreign_, found, sizeof found); unread_ = false; };
     // A valid primary: read only, nothing written (SETCOPY is written by save(), the shutdown's).
     if (readValid(Path, candidate, storageError, found)) { take(); return true; }
     if (storageError) { error_ = TextId::MsgCannotReadSettingsJson; return false; }
@@ -53,9 +53,12 @@ bool PreferencesFile::load() {
         if (storageError) { error_ = TextId::MsgCannotReadSettingsJson; return false; }
     }
     if (!restored_) foreign_[0] = 0; // The defaults: no file had a language to keep.
+    unread_ = false; // Read: none was valid, so the defaults are what the disk holds.
     return save(values_);
 }
 bool PreferencesFile::save(const Preferences& values) {
+    // Never read (fork #18): these values are not the disk's, and writing them would replace its own.
+    if (unread_) { error_ = TextId::MsgCannotReadSettingsJson; return false; }
     error_ = TextId::Count;
     if (!fs_.mounted() || storage::ensureDirectory(storage::Layout::Settings) != FR_OK) { error_ = TextId::MsgSettingsDiskIsNotAvailable; return false; }
     {

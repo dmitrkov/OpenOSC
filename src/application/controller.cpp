@@ -453,7 +453,7 @@ bool ApplicationController::SettingsStore::savePreferences() {
     Watchdog::progress();
     return saved;
 }
-// Settings and theme are saved only by ShutdownSequence (PendingSaves).
+// Settings and theme: by ShutdownSequence (PendingSaves), and while running by store() (fork #18).
 void ApplicationController::store(uint32_t now) {
     // The block cache's pulse (a NOR erase, a stall) only while nobody uses the device, and never once a
     // shutdown or the Recovery handoff runs: after its unmount nothing may touch the volume again.
@@ -466,7 +466,19 @@ void ApplicationController::store(uint32_t now) {
     // The power-off save's volume while changes wait (UI only): every minute, at once when they start or Settings opens.
     const bool pending = saves_.settingsPending() && uiReady_ && !shutdownSequence_.active(); // The sequence reports its own save.
     const char *before = saveProblem_;
-    const bool opened = state_.settingsOpen && !saveSettingsOpen_;
+    const bool opened = state_.settingsOpen && !saveSettingsOpen_, closed = !state_.settingsOpen && saveSettingsOpen_;
+    // fork #18: not only at power-off, so a reset or a flat battery keeps the session's changes. When
+    // Settings closes or a minute after changes began, once nobody uses the device (`unused`: its stall,
+    // up to ~0.7 s, goes unseen) and no recording streams. Unchanged bytes are not written (JsonFiles).
+    const bool waiting = (saves_.settingsPending() || saves_.themePending()) && uiReady_ && !shutdownSequence_.active();
+    if (!waiting) changesSince_ = 0;
+    else if (!changesSince_ || closed) changesSince_ = (closed ? now - 60000 : now) | 1; // Closing makes it due.
+    if (waiting && unused && fs_.mounted() && !data_.scopeRecording() && int32_t(now - changesSince_) >= 60000) {
+        SettingsStore files(*this);
+        saves_.flushSettings(files);
+        saves_.flushTheme(files);
+        changesSince_ = 0; // A failed save: tried again a minute on.
+    }
     saveSettingsOpen_ = state_.settingsOpen;
     if (!pending) { saveProblem_ = saveWarned_ = nullptr; saveCheckedAt_ = now - 60000; saveWarnedAt_ = now - 600000; }
     else if (opened || int32_t(now - saveCheckedAt_) >= 60000) {

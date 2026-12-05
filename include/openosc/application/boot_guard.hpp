@@ -47,6 +47,7 @@ public:
     Start start(uint32_t requested, Setting &setting);
 
 private:
+    static bool read(const char *path, const char *previous, State &state); // One location's pair.
     bool write(const char *text);
     Filesystem &fs_;
 };

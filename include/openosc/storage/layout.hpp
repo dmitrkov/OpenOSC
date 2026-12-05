@@ -33,9 +33,15 @@ struct Layout {
     // Its own directory (own 4 KiB block): a cut erase spares SETTINGS and BACKUP's factory boot copy.
     static constexpr const char *SettingsCopy = "/openosc/SETCOPY/settings.json";
     static constexpr const char *SettingsCopyOld = "/openosc/BACKUP/settings.json"; // Test builds 9-12: read only.
-    // The 360 MHz start guard (BootGuard): "starting" before that profile runs, "ok" once confirmed.
-    static constexpr const char *BootGuardFile = "/openosc/SETTINGS/boot.json";
-    static constexpr const char *BootGuardPrevious = "/openosc/SETTINGS/boot.previous.json";
+    // The 360 MHz start guard (BootGuard): "starting" before that profile runs, "ok" once confirmed. Its
+    // own directory (fork #18): written at every such start, its erases never take SETTINGS' block
+    // with settings.json and its previous copy. Made by the first write.
+    static constexpr const char *Boot = "/openosc/BOOT";
+    static constexpr const char *BootGuardFile = "/openosc/BOOT/boot.json";
+    static constexpr const char *BootGuardPrevious = "/openosc/BOOT/boot.previous.json";
+    // Where builds before it kept the guard: read while BOOT has none, deleted by the first write there.
+    static constexpr const char *BootGuardOld = "/openosc/SETTINGS/boot.json";
+    static constexpr const char *BootGuardOldPrevious = "/openosc/SETTINGS/boot.previous.json";
     static constexpr const char *ThemeFile = "/openosc/UI/theme.json";
     static constexpr const char *IconPrefix = "/openosc/UI/";            // Theme icons must lie here.
     static constexpr const char *ZeroFile = "/openosc/CALIBRATION/scope_zero.json";
