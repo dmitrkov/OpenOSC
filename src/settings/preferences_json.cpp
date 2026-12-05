@@ -5,6 +5,7 @@
 #include "openosc/settings/instrument_json.hpp"
 #include "openosc/acquisition/timebases.hpp"
 #include <ArduinoJson.h>
+#include <cctype>
 #include <cstring>
 
 namespace openosc {
@@ -35,7 +36,7 @@ bool section(JsonObjectConst root, const char *key) {
     return !root.containsKey(key) || root[key].is<JsonObjectConst>();
 }
 } // namespace
-bool PreferencesJson::parse(const char *input, size_t bytes, Preferences &output) {
+bool PreferencesJson::parse(const char *input, size_t bytes, Preferences &output, char *foreign) {
     if (bytes > MaxBytes || !JsonInput::completeObject(input, bytes, 6))
         return false;
     JsonWorkspace::Document<DocumentBytes> lease; // Off the stack (JsonWorkspace).
@@ -101,10 +102,17 @@ bool PreferencesJson::parse(const char *input, size_t bytes, Preferences &output
     // display.language: absent in older files, not a text, or a language this firmware does not have:
     // English. Never a reason to refuse the file (the other settings stay). The whole JSON string is the
     // code: one with an embedded NUL ("es\u0000x") is not "es".
+    char other[ForeignLanguageBytes] = "";
     if (indicators.containsKey("language")) {
         const JsonString code = indicators["language"].as<JsonString>();
         const bool whole = code && !std::memchr(code.c_str(), '\0', code.size());
         candidate.language = whole ? i18n::find(code.c_str()) : i18n::English;
+        // A code this firmware does not have (letters, digits, '-', as scripts/i18n.py's codes): kept
+        // for encode() (fork #17).
+        bool looks = whole && code.size() && code.size() < sizeof other && !i18n::known(code.c_str());
+        for (size_t i = 0; looks && i < code.size(); ++i)
+            looks = std::isalnum(uint8_t(code.c_str()[i])) || code.c_str()[i] == '-';
+        if (looks) std::memcpy(other, code.c_str(), code.size() + 1);
     }
     // power.wake (GitHub #169): absent in older files, or a value this firmware does not know: off.
     if (root["power"].as<JsonObjectConst>().containsKey("wake")) {
@@ -253,9 +261,10 @@ bool PreferencesJson::parse(const char *input, size_t bytes, Preferences &output
     if (!InstrumentJson::parse(scope, meter, candidate) || !candidate.valid())
         return false;
     output = candidate;
+    if (foreign) std::memcpy(foreign, other, sizeof other);
     return true;
 }
-size_t PreferencesJson::encode(const Preferences &values, char *output, size_t capacity, bool pretty) {
+size_t PreferencesJson::encode(const Preferences &values, char *output, size_t capacity, bool pretty, const char *foreign) {
     if (!values.valid())
         return 0;
     JsonWorkspace::Document<DocumentBytes> lease; // Off the stack (JsonWorkspace).
@@ -275,6 +284,7 @@ size_t PreferencesJson::encode(const Preferences &values, char *output, size_t c
     if (values.menuLeftStep) document["display"]["menu_left_step"] = true;
     if (values.menuContrast != MenuContrast::Theme) document["display"]["menu_contrast"] = MenuContrastKeys[unsigned(values.menuContrast)];
     if (values.language != i18n::English) document["display"]["language"] = i18n::code(values.language); // English: as older files.
+    else if (foreign && *foreign) document["display"]["language"] = foreign; // A newer firmware's, as read.
     document["display"]["tooltips_off"] = unsigned(values.tooltipsHidden); // A bit per kind hidden (Tooltips).
     document["display"]["clock_indicator"] = values.clockIndicator == 1;
     document["display"]["swap_channels"] = values.swapChannels == 1;

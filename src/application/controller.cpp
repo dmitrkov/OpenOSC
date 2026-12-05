@@ -311,9 +311,10 @@ void ApplicationController::applyPreferences() {
     dismissDisabledAdjustment();
     view_.menuContrast(prefs_.menuContrast); // GitHub #44: the menus drawn from now on.
     // Boot and Reload settings JSON: their buildView() draws in it. A language whose fonts are missing
-    // gives way to English (the notice tells why); Settings > Language offers it again.
+    // gives way to English (the notice tells why) for this run only: the setting keeps the language
+    // asked for, so a later save does not make English the choice (fork #17); the next start with its
+    // fonts back shows it again.
     if (!selectLanguage(prefs_.language)) {
-        prefs_.language = i18n::language();
         if (uiReady_) view_.notify(Tooltip::Critical, tr(TextId::MsgLanguageFontsMissing), Board::milliseconds());
         else fontsNotice_ = true; // The boot's: bootNotice() shows it on the built view.
     }
@@ -337,8 +338,7 @@ bool ApplicationController::selectLanguage(uint8_t language) {
 }
 void ApplicationController::serviceFonts(uint32_t now) {
     if (!fonts::ExternalFonts::service(now) || !fonts::ExternalFonts::needs(i18n::language())) return;
-    i18n::select(i18n::English);
-    prefs_.language = i18n::English;
+    i18n::select(i18n::English); // For this run; the setting keeps the language asked for (fork #17).
     fonts::ExternalFonts::release();
     if (!uiReady_) return;
     rebuildView();
