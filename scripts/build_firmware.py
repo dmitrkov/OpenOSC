@@ -215,8 +215,8 @@ def main():
     parser.add_argument("--release-dir", type=Path, help="Stage release assets here instead of build/releases/vX.Y.Z")
     options = parser.parse_args()
     version = (ROOT / "VERSION").read_text(encoding="ascii").strip()
-    if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
-        parser.error("VERSION must have the form MAJOR.MINOR.PATCH")
+    if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:-dk\.[0-9]+)?", version):
+        parser.error("VERSION must have the form MAJOR.MINOR.PATCH or MAJOR.MINOR.PATCH-dk.N")
     if options.panel_tag is not None:
         if not options.panel:
             parser.error("--panel-tag requires --panel")

@@ -69,5 +69,28 @@ class PanelBundle(unittest.TestCase):
             self.assertNotIn(self.panel, recovery.read_bytes())
 
 
+class Version(unittest.TestCase):
+    class Built(Exception):
+        pass
+
+    def build(self, version):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "VERSION").write_text(version + "\n", encoding="ascii")
+            with patch.object(fw, "ROOT", root), patch.object(sys, "argv", ["build_firmware.py"]), \
+                 patch.object(fw.subprocess, "run", side_effect=self.Built), patch("sys.stderr"):
+                fw.main()
+
+    def test_accepts_the_upstream_version_and_the_fork_suffix(self):
+        for version in ("0.23.17", "0.23.17-dk.1", "1.0.0-dk.12"):
+            with self.subTest(version=version), self.assertRaises(self.Built):
+                self.build(version)
+
+    def test_rejects_any_other_suffix(self):
+        for version in ("0.23.17-beta", "0.23.17-dk", "0.23.17-dk.", "0.23.17-dk.1x", "0.23"):
+            with self.subTest(version=version), self.assertRaises(SystemExit):
+                self.build(version)
+
+
 if __name__ == "__main__":
     unittest.main()
