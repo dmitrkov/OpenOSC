@@ -1249,7 +1249,10 @@
         "companion_offline": "Не в сети",
         "companion_update_esp": "Обновите ESP",
         "companion_station": "Клиент",
-        "companion_access_point": "Точка доступа",
+        "companion_access_point": {
+            "full": "Точка доступа",
+            "short": "Точка дост."
+        },
         "companion_never": "Никогда",
         "msg_companion_sleep_unconfirmed": "Беспроводной модуль не подтвердил сон",
         "msg_companion_choose_find": "Выберите «Найти сети Wi-Fi» для режима станции",

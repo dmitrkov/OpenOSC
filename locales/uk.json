@@ -1300,7 +1300,10 @@
         "companion_offline": "Не в мережі",
         "companion_update_esp": "Оновіть ESP",
         "companion_station": "Клієнт",
-        "companion_access_point": "Точка доступу",
+        "companion_access_point": {
+            "full": "Точка доступу",
+            "short": "Точка дост."
+        },
         "companion_never": "Ніколи",
         "msg_companion_sleep_unconfirmed": "Бездротовий модуль не підтвердив сон",
         "msg_companion_choose_find": "Виберіть «Знайти мережі Wi-Fi» для режиму «Клієнт»",

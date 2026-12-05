@@ -13,6 +13,7 @@
 #include "openosc/ui/application_view.hpp"
 #include "openosc/ui/components/menu_row.hpp"
 #include "openosc/ui/components/text_fit.hpp"
+#include "openosc/ui/components/wifi_keys.hpp"
 #include "openosc/ui/editors/decoder_properties.hpp"
 #include "openosc/ui/editors/generator_editor.hpp"
 #include "openosc/ui/editors/meter_properties.hpp"
@@ -544,6 +545,13 @@ int main(int argc, char **argv) {
         trigger.calibration(metadata);
         view.properties(trigger, 0);
         shot(display);
+        // A panel's quick Wi-Fi keys (fork #6), the longest mode name on F2.
+        begin("scope-wifi-keys");
+        auto wifiKeys = ui::SoftKeys::list(false);
+        ui::wifiKeys(wifiKeys, ui::WifiPower::On, companion::Mode::AccessPoint);
+        view.softKeys(&wifiKeys);
+        shot(display);
+        view.softKeys(nullptr);
         fresh();
         view.measurement(state);
         auto options = view.waveform().options();

@@ -406,6 +406,9 @@ void ApplicationController::onKeys(const KeyEvents& events, uint32_t now) {
     } else if (scopeHoldKeys(events.longPress, now)) {
         // F1-F4 held on the Scope waveform screen; a hold never also gives its tap (KeyGestures).
     } else if (state_.settingsOpen) settingsKeys(keys, now);
+#if defined(__arm__)
+    else if (quickWifi(keys, now)) {} // F1/F2 on a panel's rows: the companion's power and Wi-Fi mode (fork #6).
+#endif
     else panelKeys(keys, now, !(events.repeat & (Keypad::Up | Keypad::Down | Keypad::Left | Keypad::Right)),
                    events.repeat & ~events.shortPress);
 }

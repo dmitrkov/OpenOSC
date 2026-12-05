@@ -71,6 +71,9 @@ void ApplicationController::refreshSoftKeys() {
     using Keys = ui::SoftKeys;
     const bool editing = navigator_.mode() != ui::PropertyNavigator::Mode::Browse;
     Keys keys;
+#if defined(__arm__)
+    quickWifi_ = false; // Set again below where the keys show.
+#endif
     if (remote_) keys = Keys::locked();
     else if (state_.settingsOpen) keys = Keys::list(editing && !settingsMenu_.information());
     else if (panel_ == Panel::Confirmation) keys = Keys::cancel("");
@@ -98,7 +101,12 @@ void ApplicationController::refreshSoftKeys() {
         else generator = {generatorEditor_.wave() ? Generator::Wave : Generator::Params, editing, nullptr};
         view_.softKeys(&view_.generatorKeys(generator));
         return;
-    } else if (panel_ != Panel::None) keys = Keys::list(editing);
+    } else if (panel_ != Panel::None) {
+        keys = Keys::list(editing);
+#if defined(__arm__)
+        if (!editing) quickWifiKeys(keys); // F1 and F2 are free on a panel's rows (fork #6).
+#endif
+    }
     else if (decoderScreen()) { // Plan §4.4: Protocol, View, Jump (HOLD only), back to the Scope or Detail back.
         static constexpr TextId views[] = {TextId::DecodeViewWave, TextId::DecodeViewSplit, TextId::MsgTable};
         const auto &d = prefs_.scope.decoder;
