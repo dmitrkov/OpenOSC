@@ -3,6 +3,7 @@
 #include "openosc/generator/capabilities.hpp"
 #include "openosc/data/decimal.hpp"
 #include "openosc/storage/directories.hpp"
+#include "openosc/storage/fat_write.hpp"
 #include "openosc/storage/layout.hpp"
 #include <cmath>
 #include <cstdio>
@@ -145,7 +146,7 @@ void BodeCsvFile::write() {
         return;
     }
     UINT done = 0;
-    const FRESULT result = f_write(&file_, buffer_, UINT(used), &done);
+    const FRESULT result = storage::writeLinked(file_, buffer_, UINT(used), done);
     if (result != FR_OK) { fail(TextId::CsvFraCsvWriteFailed); return; }
     if (done != used) { fail(TextId::CsvFraCsvDiskFull); return; } // FatFs: no cluster left.
     written_ += done;

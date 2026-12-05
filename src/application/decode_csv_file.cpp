@@ -1,5 +1,6 @@
 #include "openosc/application/decode_csv_file.hpp"
 #include "openosc/storage/directories.hpp"
+#include "openosc/storage/fat_write.hpp"
 #include "openosc/storage/layout.hpp"
 #include <cstdio>
 #include <new>
@@ -71,7 +72,7 @@ void DecodeCsvFile::write() {
         return;
     }
     UINT done = 0;
-    const FRESULT result = f_write(&file_, buffer_, UINT(chunk), &done);
+    const FRESULT result = storage::writeLinked(file_, buffer_, UINT(chunk), done);
     if (result != FR_OK) { fail(TextId::CsvDecodeCsvWriteFailed); return; }
     if (done != chunk) { fail(TextId::CsvDecodeCsvDiskFull); return; } // FatFs: no cluster left.
     written_ += done;

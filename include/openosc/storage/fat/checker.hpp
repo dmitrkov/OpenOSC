@@ -14,6 +14,8 @@ struct Report {
     // /openosc's entry shares the root sector with the label, the erase block the factory boot rewrites.
     bool restoresOpenosc = false, rootMissing = false, rootBesideLabel = false;
     uint32_t chainErrors = 0, invalidEntries = 0, mirrorErrors = 0;
+    // Files whose chain outgrew their size: a cut before FatFs's f_sync (fork #19). Not damage.
+    uint32_t longChains = 0;
     // Mismatching FAT sector pairs with an erased tail on exactly one side.
     uint32_t erasedFatSectors = 0;
     uint32_t fingerprint = 0;
@@ -23,8 +25,12 @@ struct Report {
     // still blocks every other repair until that restore is done.
     bool mirrorRestorable = false;
     bool blocked() const { return chainErrors || invalidEntries || mirrorErrors; }
-    bool needsExplicitRepair() const { return blocked() || erasedEntries || directorySizes || lostClusters || info; }
-    uint32_t fixes() const { return erasedEntries + directorySizes + lostClusters + dirty + label + info; }
+    // Safe for FatFs to write (fork #19): the active FAT's tree has no chain or entry error. Copies that
+    // differ (a cut while the other copy was written) still block a repair, not FatFs, which reads
+    // the active one.
+    bool writable() const { return !chainErrors && !invalidEntries; }
+    bool needsExplicitRepair() const { return blocked() || erasedEntries || directorySizes || longChains || lostClusters || info; }
+    uint32_t fixes() const { return erasedEntries + directorySizes + longChains + lostClusters + dirty + label + info; }
 };
 // What healRoot() did: nothing to do, /openosc linked back, its entry moved out of the label's sector,
 // or nothing written because /openosc is lost and needs an explicit check (on a blocked volume, or
@@ -82,6 +88,7 @@ private:
     bool inspect(uint32_t cluster, Head& head);
     bool adopt(uint32_t cluster, uint32_t top, unsigned depth);
     bool chainClusters(uint32_t cluster, uint32_t& count);
+    bool endChain(uint32_t cluster, uint32_t keep);
     bool tops();
     bool relink();
     bool rootSector(uint32_t index, uint32_t& sector);

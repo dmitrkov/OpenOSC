@@ -508,6 +508,130 @@ void test_an_erased_entry_inside_a_lost_folder_is_fixed_with_it() {
     assertClean(disk);
 }
 
+namespace {
+// A cut between FatFs's writes and the next f_sync: the chain grew, the entry kept an older size.
+void shrinkSize(test::RamDisk& disk, const char (&name)[12], uint32_t size) {
+    Volume::put32(rootEntry(disk, name) + 28, size);
+}
+uint32_t freeClusters(test::RamDisk& disk) { return checked(disk)->report().freeClusters; }
+} // namespace
+
+// fork #19: a DMM session cut between its syncs ends at its last sync. Past the size the chain may hold
+// what a freed cluster held before (no end the reader could find), so a .TMP is cut like any file.
+void test_a_temporary_file_longer_than_its_size_ends_at_its_last_sync() {
+    test::RamDisk disk;
+    install(disk);
+    const auto data = pattern(3 * 4096, 7);
+    TEST_ASSERT_TRUE(test::mount(disk));
+    TEST_ASSERT_TRUE(test::writeFile("/SES00001.TMP", data.data(), UINT(data.size())));
+    TEST_ASSERT_TRUE(test::unmount());
+    shrinkSize(disk, "SES00001TMP", 5000);
+    const auto r = checked(disk)->report();
+    TEST_ASSERT_FALSE(r.blocked());
+    TEST_ASSERT_EQUAL(1, r.longChains);
+    TEST_ASSERT_TRUE(repaired(disk));
+    TEST_ASSERT_TRUE(test::mount(disk));
+    assertFile("/SES00001.TMP", data.data(), 5000);
+    TEST_ASSERT_TRUE(test::unmount());
+    assertClean(disk);
+}
+
+// Any other file: what lies past its size was never committed; the chain is cut there.
+void test_a_file_longer_than_its_size_is_cut_to_it() {
+    test::RamDisk disk;
+    install(disk);
+    const auto data = pattern(3 * 4096, 8);
+    TEST_ASSERT_TRUE(test::mount(disk));
+    TEST_ASSERT_TRUE(test::writeFile("/A.BIN", data.data(), UINT(data.size())));
+    TEST_ASSERT_TRUE(test::unmount());
+    shrinkSize(disk, "A       BIN", 100);
+    const uint32_t before = freeClusters(disk);
+    TEST_ASSERT_FALSE(checked(disk)->report().blocked());
+    TEST_ASSERT_TRUE(repaired(disk));
+    TEST_ASSERT_TRUE(test::mount(disk));
+    assertFile("/A.BIN", data.data(), 100);
+    TEST_ASSERT_TRUE(test::unmount());
+    TEST_ASSERT_EQUAL(before + 2, freeClusters(disk));
+    assertClean(disk);
+}
+
+// Size 0 with a chain: an empty file keeps no cluster.
+void test_an_empty_size_with_a_chain() {
+    test::RamDisk disk;
+    install(disk);
+    const auto data = pattern(2 * 4096, 9);
+    TEST_ASSERT_TRUE(test::mount(disk));
+    TEST_ASSERT_TRUE(test::writeFile("/B.BIN", data.data(), UINT(data.size())));
+    TEST_ASSERT_TRUE(test::unmount());
+    shrinkSize(disk, "B       BIN", 0);
+    const uint32_t before = freeClusters(disk);
+    TEST_ASSERT_TRUE(repaired(disk));
+    TEST_ASSERT_TRUE(test::mount(disk));
+    FILINFO info;
+    TEST_ASSERT_EQUAL(FR_OK, f_stat("/B.BIN", &info));
+    TEST_ASSERT_EQUAL(0, info.fsize);
+    TEST_ASSERT_TRUE(test::unmount());
+    TEST_ASSERT_EQUAL(before + 2, freeClusters(disk));
+    assertClean(disk);
+}
+
+namespace {
+// A volume of the older format: two FAT copies (BlockDevice::formatFatCopies without the journal).
+bool formatTwoCopies(test::RamDisk& disk) {
+    test::mounted = &disk;
+    alignas(4) static uint8_t workspace[4096];
+    const MKFS_PARM parameters = {FM_FAT | FM_FAT32 | FM_SFD | FM_ALIGN_METADATA, 2, 1, 512, 4096};
+    return f_mkfs("", &parameters, workspace, sizeof workspace) == FR_OK && f_mount(&test::fatfs, "", 1) == FR_OK
+        && f_setlabel("FLASH") == FR_OK && f_unmount("") == FR_OK;
+}
+} // namespace
+
+// A cut while FatFs rewrote the second FAT copy: the copies differ, but the active one is whole. The
+// volume is blocked for repair, yet safe to write as FatFs reads the active copy (DiskCheck).
+void test_a_torn_second_fat_copy_leaves_the_active_one_safe() {
+    test::RamDisk disk;
+    TEST_ASSERT_TRUE(formatTwoCopies(disk));
+    TEST_ASSERT_TRUE(test::mount(disk));
+    const auto data = pattern(3 * 4096, 11);
+    TEST_ASSERT_TRUE(test::writeFile("/A.BIN", data.data(), UINT(data.size())));
+    TEST_ASSERT_TRUE(test::unmount());
+    Volume volume(disk);
+    TEST_ASSERT_TRUE(volume.open());
+    const auto& g = volume.geometry();
+    TEST_ASSERT_EQUAL(2, g.copies);
+    std::memset(disk.sector(g.fatStart(1 - g.activeFat)) + 2048, 0xff, 2048); // An erased tail.
+    const auto r = checked(disk)->report();
+    TEST_ASSERT_TRUE(r.blocked());
+    TEST_ASSERT_TRUE(r.writable());
+}
+
+// The same tear in the active copy: what it lists free may be live. Not writable.
+void test_a_torn_active_fat_copy_is_not_writable() {
+    test::RamDisk disk;
+    TEST_ASSERT_TRUE(formatTwoCopies(disk));
+    TEST_ASSERT_TRUE(test::mount(disk));
+    const auto data = pattern(3 * 4096, 12);
+    TEST_ASSERT_TRUE(test::writeFile("/A.BIN", data.data(), UINT(data.size())));
+    TEST_ASSERT_TRUE(test::unmount());
+    Volume volume(disk);
+    TEST_ASSERT_TRUE(volume.open());
+    const auto& g = volume.geometry();
+    std::memset(disk.sector(g.fatStart(g.activeFat)), 0xff, 4096); // Every entry of the active copy erased.
+    TEST_ASSERT_FALSE(checked(disk)->report().writable());
+}
+
+// Shorter than its size: data the entry promises is missing. That stays damage.
+void test_a_chain_shorter_than_its_size_is_ambiguous() {
+    test::RamDisk disk;
+    install(disk);
+    const auto data = pattern(4096, 10);
+    TEST_ASSERT_TRUE(test::mount(disk));
+    TEST_ASSERT_TRUE(test::writeFile("/C.BIN", data.data(), UINT(data.size())));
+    TEST_ASSERT_TRUE(test::unmount());
+    shrinkSize(disk, "C       BIN", 3 * 4096);
+    TEST_ASSERT_TRUE(checked(disk)->report().blocked());
+}
+
 // A write the disk refuses reports the disk's reason (the journal's), not a failed verify.
 void test_a_refused_write_reports_the_disk_reason() {
     test::RamDisk disk;
@@ -544,5 +668,11 @@ int main(int, char**) {
     RUN_TEST(test_two_lost_folders_come_back_under_two_names);
     RUN_TEST(test_a_lost_openosc_like_folder_beside_a_live_one_is_found);
     RUN_TEST(test_an_erased_entry_inside_a_lost_folder_is_fixed_with_it);
+    RUN_TEST(test_a_temporary_file_longer_than_its_size_ends_at_its_last_sync);
+    RUN_TEST(test_a_file_longer_than_its_size_is_cut_to_it);
+    RUN_TEST(test_an_empty_size_with_a_chain);
+    RUN_TEST(test_a_chain_shorter_than_its_size_is_ambiguous);
+    RUN_TEST(test_a_torn_second_fat_copy_leaves_the_active_one_safe);
+    RUN_TEST(test_a_torn_active_fat_copy_is_not_writable);
     return UNITY_END();
 }

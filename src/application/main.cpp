@@ -9,6 +9,7 @@
 #include "openosc/application/boot_guard.hpp"
 #include "openosc/application/boot_timing.hpp"
 #include "openosc/application/disk_check.hpp"
+#include "openosc/storage/temporaries.hpp"
 #include "openosc/update/crc32.hpp"
 #include "openosc/update/layout.hpp"
 #include <new>
@@ -55,6 +56,7 @@ int main() {
     Watchdog::progress();
     if (diskReady && diskCheck != DiskCheck::Result::Damaged) {
         fs.mountPrepared(storage::DirectorySet::Application, [] { BootTiming::mark(BootTiming::Fat); });
+        if (fs.mounted()) storage::sweepTemporaries([] { Watchdog::progress(); }); // Before any writer runs.
     }
     boot_diagnostics.flashStatus = fs.result();
     BootTiming::mark(BootTiming::Mounted);

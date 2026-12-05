@@ -1,5 +1,6 @@
 #include "openosc/update/resource_installer.hpp"
 #include "openosc/update/crc32.hpp"
+#include "openosc/storage/fat_write.hpp"
 #include "openosc/storage/open_file.hpp"
 #include "openosc/storage/file_extents.hpp"
 #include <cstring>
@@ -48,7 +49,7 @@ bool ResourceInstaller::copy(FIL& package, const PackageResource& resource) {
         const uint32_t chunk = resource.bytes - done < bufferBytes_ ? resource.bytes - done : bufferBytes_;
         if (f_read(&package, buffer_, chunk, &count) != FR_OK || count != chunk) return fail("FONT RESOURCE READ FAILED");
         crc.update(buffer_, count);
-        if (f_write(&target.file(), buffer_, count, &written) != FR_OK || written != count)
+        if (storage::writeLinked(target.file(), buffer_, count, written) != FR_OK || written != count)
             return fail("FONT FILE WRITE FAILED");
         done += count;
         screen_.progress("COPYING FONTS", done, resource.bytes);

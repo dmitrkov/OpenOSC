@@ -57,15 +57,40 @@ bool Checker::directorySector(uint32_t sector, unsigned entries, bool root, unsi
             if (changed && !volume_.write(sector, buffer_)) return false;
             changed = false;
             if (!directory(cluster, false, depth + 1, repair) || !volume_.read(sector, buffer_)) return false;
-        } else if (!repair) {
-            ++report_.files;
-            uint32_t count;
-            if (!claim(cluster, count)) return false;
+        } else {
+            // A chain longer than the size: a cut before FatFs's f_sync wrote the size. It is cut back to
+            // the size: nothing past it was committed, and a reused cluster there may hold older bytes
+            // that no reader could tell from data (a DMM session ends at its last sync). Shorter than the
+            // size: data is missing.
             const uint32_t expected = (uint64_t(size) + g.clusterBytes() - 1) / g.clusterBytes();
-            if (count != expected) ++report_.chainErrors;
+            uint32_t count;
+            if (!repair) {
+                ++report_.files;
+                if (!claim(cluster, count)) return false;
+                if (count > expected) ++report_.longChains;
+                else if (count < expected) ++report_.chainErrors;
+            } else if (!chainClusters(cluster, count)) {
+                return false;
+            } else if (count > expected) {
+                uint8_t* fixed = buffer_ + i * 32;
+                if (!expected) { std::memset(fixed + 20, 0, 2); std::memset(fixed + 26, 0, 2); } // No cluster.
+                else if (!endChain(cluster, expected)) return false;
+                changed = true;
+            }
         }
     }
     return !changed || volume_.write(sector, buffer_);
+}
+// The chain from `cluster` ends after `keep` clusters (in every FAT copy the volume keeps); the rest is
+// left unreachable for repairAllocation().
+bool Checker::endChain(uint32_t cluster, uint32_t keep) {
+    const auto& g = volume_.geometry();
+    for (uint32_t i = 1; i < keep; ++i) if (!volume_.entry(cluster, cluster)) return false;
+    for (unsigned copy = 0; copy < g.copies; ++copy) {
+        if (!g.mirrored && copy != g.activeFat) continue;
+        if (!volume_.setEntry(copy, cluster, 0x0fffffff)) return false;
+    }
+    return volume_.flush();
 }
 bool Checker::directory(uint32_t cluster, bool root, unsigned depth, bool repair) {
     const auto& g = volume_.geometry();

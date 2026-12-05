@@ -65,13 +65,35 @@ bool JsonFiles::write(const char* path, const char* text, size_t bytes) {
     char temporary[PathBytes], previous[PathBytes];
     std::snprintf(temporary, sizeof temporary, "%s.tmp", path);
     if (!previousPath(path, previous, sizeof previous)) return false;
-    FIL file{};
-    if (f_open(&file, temporary, FA_WRITE | FA_CREATE_ALWAYS) != FR_OK) return false;
-    UINT written = 0;
-    const FRESULT write = f_write(&file, text, bytes, &written);
-    const FRESULT synced = f_sync(&file), closed = f_close(&file);
-    if (write != FR_OK || written != bytes || synced != FR_OK || closed != FR_OK
-        || !matches(temporary, text, bytes)) return false;
+    // The verified temporary copy; `full`: the volume had no room for it. A failure deletes it.
+    const auto stage = [&](bool& full) {
+        full = false;
+        FIL file{};
+        const FRESULT opened = f_open(&file, temporary, FA_WRITE | FA_CREATE_ALWAYS);
+        if (opened != FR_OK) { full = opened == FR_DENIED; return false; }
+        UINT written = 0;
+        const FRESULT write = f_write(&file, text, bytes, &written);
+        const FRESULT synced = f_sync(&file), closed = f_close(&file);
+        full = write == FR_OK && written != bytes; // FatFs stops short at the last free cluster.
+        if (write == FR_OK && !full && synced == FR_OK && closed == FR_OK && matches(temporary, text, bytes)) return true;
+        f_unlink(temporary); // No partial or empty copy left beside `path`.
+        return false;
+    };
+    bool full;
+    if (!stage(full)) {
+        // A full volume (fork #19): the previous copy makes room, as the rename below would replace it
+        // anyway; `path` itself stays until the new copy is verified.
+        if (!full || exists != FR_OK) return false;
+        // Only if that is room enough: else the copy stays for a later restore.
+        FATFS* fs = nullptr;
+        DWORD free = 0;
+        FILINFO old{};
+        if (f_getfree("", &free, &fs) != FR_OK || !fs || f_stat(previous, &old) != FR_OK) return false;
+        const uint64_t cluster = uint64_t(fs->csize) * fs->ssize;
+        if ((uint64_t(free) + (old.fsize + cluster - 1) / cluster) * cluster < bytes) return false;
+        const FRESULT removed = f_unlink(previous);
+        if ((removed != FR_OK && removed != FR_NO_FILE) || !stage(full)) return false;
+    }
     bool moved = false;
     if (exists == FR_OK) {
         const FRESULT removed = f_unlink(previous);
