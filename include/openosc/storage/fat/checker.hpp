@@ -25,6 +25,10 @@ struct Report {
     // still blocks every other repair until that restore is done.
     bool mirrorRestorable = false;
     bool blocked() const { return chainErrors || invalidEntries || mirrorErrors; }
+    // Safe for FatFs to write (fork #19): the active FAT's tree has no chain or entry error. Copies that
+    // differ (a cut while the other copy was written) still block a repair, not FatFs, which reads
+    // the active one.
+    bool writable() const { return !chainErrors && !invalidEntries; }
     bool needsExplicitRepair() const { return blocked() || erasedEntries || directorySizes || longChains || lostClusters || info; }
     uint32_t fixes() const { return erasedEntries + directorySizes + longChains + lostClusters + dirty + label + info; }
 };

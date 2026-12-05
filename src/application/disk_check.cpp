@@ -41,10 +41,11 @@ DiskCheck::Result DiskCheck::run(BlockDevice& disk) {
     fat::RootHeal heal = fat::RootHeal::None;
     const bool healed = checker->healRoot(heal);
     // A FAT in question (fork #19): an invalid chain can make a live cluster look free, and the next
-    // write would take it. A cut write's long chain is no longer that; the rest waits for FAT CHECK.
-    const bool blocked = healed && checker->report().blocked();
+    // write would take it. A cut write's long chain is no longer that, nor a torn second FAT copy
+    // (FatFs reads the active one); those wait for FAT CHECK without stopping the mount.
+    const bool unsafe = healed && !checker->report().writable();
     checker->~Checker();
-    if (blocked) return Result::Damaged;
+    if (unsafe) return Result::Damaged;
     // A heal that failed once it meant to write: /openosc may be lost right now, so no mount may
     // create an empty one. A check that failed (time limit, read error): the mount goes on as before.
     if (!healed) return heal != fat::RootHeal::None ? Result::Damaged : Result::Unchecked;

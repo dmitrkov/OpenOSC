@@ -56,7 +56,7 @@ int main() {
     Watchdog::progress();
     if (diskReady && diskCheck != DiskCheck::Result::Damaged) {
         fs.mountPrepared(storage::DirectorySet::Application, [] { BootTiming::mark(BootTiming::Fat); });
-        if (fs.mounted()) storage::sweepTemporaries(); // Before any writer runs: what a cut left behind.
+        if (fs.mounted()) storage::sweepTemporaries([] { Watchdog::progress(); }); // Before any writer runs.
     }
     boot_diagnostics.flashStatus = fs.result();
     BootTiming::mark(BootTiming::Mounted);

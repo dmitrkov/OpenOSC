@@ -59,9 +59,25 @@ void test_no_room_at_all_keeps_the_file_and_leaves_no_temporary() {
     TEST_ASSERT_EQUAL(FR_NO_FILE, f_stat("/openosc/SETTINGS/settings.json.tmp", nullptr));
 }
 
+// The previous copy is deleted only when that makes room: else it stays for a later restore.
+void test_a_previous_copy_too_small_to_make_room_stays() {
+    test::RamDisk disk;
+    TEST_ASSERT_TRUE(test::format(disk));
+    TEST_ASSERT_TRUE(test::mount(disk));
+    for (const char* path : {"/openosc", "/openosc/SETTINGS"}) TEST_ASSERT_EQUAL(FR_OK, f_mkdir(path));
+    TEST_ASSERT_TRUE(JsonFiles::write(Path, "{\"a\":1}", 7));
+    TEST_ASSERT_TRUE(JsonFiles::write(Path, "{\"b\":2}", 7));
+    fill();
+    const std::string big(5000, ' '); // Two clusters of 4 KiB; the previous copy frees one.
+    TEST_ASSERT_FALSE(JsonFiles::write(Path, big.c_str(), big.size()));
+    TEST_ASSERT_EQUAL_STRING("{\"b\":2}", text(Path).c_str());
+    TEST_ASSERT_EQUAL_STRING("{\"a\":1}", text(Previous).c_str());
+}
+
 int main(int, char**) {
     UNITY_BEGIN();
     RUN_TEST(test_a_full_volume_still_takes_new_settings);
     RUN_TEST(test_no_room_at_all_keeps_the_file_and_leaves_no_temporary);
+    RUN_TEST(test_a_previous_copy_too_small_to_make_room_stays);
     return UNITY_END();
 }

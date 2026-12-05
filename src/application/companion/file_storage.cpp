@@ -1,6 +1,7 @@
 #include "openosc/companion/file_storage.hpp"
 #include "openosc/storage/fat_write.hpp"
 #include "openosc/storage/open_readers.hpp"
+#include "openosc/storage/temporaries.hpp"
 #include "openosc/storage/font_pack_file.hpp"
 #include "openosc/ui/external_fonts/external_fonts.hpp"
 #include "lvgl.h"
@@ -15,9 +16,8 @@ namespace {
 using files::Operation;
 using files::Status;
 constexpr char Root[] = "/openosc";
-// The upload's staging file, in the folder it goes to: its erases there, not in /openosc's own
-// directory block beside SETTINGS, SETCOPY and UPDATE (fork #19).
-constexpr char StageName[] = ".WEB-UPLOAD.TMP";
+// The upload's staging file (storage::UploadStage) goes in the folder it uploads to: its erases there,
+// not in /openosc's own directory block beside SETTINGS, SETCOPY and UPDATE (fork #19).
 
 Status status(FRESULT result) {
     switch (result) {
@@ -133,19 +133,15 @@ FileStorage::Status FileStorage::readName(unsigned offset, Frame &reply) const {
 }
 FileStorage::Status FileStorage::next(Frame &reply) {
     if (!openDirectory_) return Status::Invalid;
-    unsigned skipped = 0;
-    do {
-        const auto result = f_readdir(&directory_, &entry_);
-        if (result != FR_OK) return status(result);
-        if (!*entry_.fname) return Status::End;
-        // Every entry, a writer's .TMP too (fork #19): a cut leaves them, and they may be deleted here.
-        reply.data[2] = (entry_.fattrib & AM_DIR) != 0;
-        put32(reply.data + 3, uint32_t(entry_.fsize));
-        reply.data[7] = std::strlen(entry_.fname);
-        reply.size = 8;
-        return readName(0, reply);
-    } while (++skipped < 16);
-    return Status::Skip; // The next request resumes the directory walk.
+    const auto result = f_readdir(&directory_, &entry_);
+    if (result != FR_OK) return status(result);
+    if (!*entry_.fname) return Status::End;
+    // Every entry, a writer's .TMP too (fork #19): a cut leaves them, and they may be deleted here.
+    reply.data[2] = (entry_.fattrib & AM_DIR) != 0;
+    put32(reply.data + 3, uint32_t(entry_.fsize));
+    reply.data[7] = std::strlen(entry_.fname);
+    reply.size = 8;
+    return readName(0, reply);
 }
 FileStorage::Status FileStorage::beginUpload(uint32_t bytes) {
     if (!mayModify_ || upload_ || download_ || openDirectory_) return Status::Busy;
@@ -154,7 +150,7 @@ FileStorage::Status FileStorage::beginUpload(uint32_t bytes) {
     if (found == FR_OK) return Status::Exists;
     if (found != FR_NO_FILE) return status(found);
     const char *slash = std::strrchr(path_[0], '/');
-    const int length = std::snprintf(stage_, sizeof stage_, "%.*s/%s", int(slash - path_[0]), path_[0], StageName);
+    const int length = std::snprintf(stage_, sizeof stage_, "%.*s/%s", int(slash - path_[0]), path_[0], storage::UploadStage);
     if (length < 0 || size_t(length) >= sizeof stage_) return Status::Invalid;
     // Only this service creates this staging file. Reclaim it after a power failure.
     const auto removed = f_unlink(stage_);

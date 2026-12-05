@@ -1,6 +1,5 @@
 #include "openosc/storage/fat/checker.hpp"
 #include "openosc/storage/layout.hpp"
-#include <algorithm>
 #include <cstring>
 
 namespace openosc::fat {
@@ -59,9 +58,10 @@ bool Checker::directorySector(uint32_t sector, unsigned entries, bool root, unsi
             changed = false;
             if (!directory(cluster, false, depth + 1, repair) || !volume_.read(sector, buffer_)) return false;
         } else {
-            // A chain longer than the size: a cut before FatFs's f_sync wrote the size. A temporary file
-            // (a capture, screenshot or CSV on its way) keeps all it wrote; any other is cut back to its
-            // size, as nothing past it was ever committed. Shorter than the size: data is missing.
+            // A chain longer than the size: a cut before FatFs's f_sync wrote the size. It is cut back to
+            // the size: nothing past it was committed, and a reused cluster there may hold older bytes
+            // that no reader could tell from data (a DMM session ends at its last sync). Shorter than the
+            // size: data is missing.
             const uint32_t expected = (uint64_t(size) + g.clusterBytes() - 1) / g.clusterBytes();
             uint32_t count;
             if (!repair) {
@@ -73,9 +73,7 @@ bool Checker::directorySector(uint32_t sector, unsigned entries, bool root, unsi
                 return false;
             } else if (count > expected) {
                 uint8_t* fixed = buffer_ + i * 32;
-                const uint64_t chainBytes = uint64_t(count) * g.clusterBytes();
-                if (!std::memcmp(entry + 8, "TMP", 3)) Volume::put32(fixed + 28, uint32_t(std::min<uint64_t>(chainBytes, 0xffffffffu)));
-                else if (!expected) { std::memset(fixed + 20, 0, 2); std::memset(fixed + 26, 0, 2); } // No cluster.
+                if (!expected) { std::memset(fixed + 20, 0, 2); std::memset(fixed + 26, 0, 2); } // No cluster.
                 else if (!endChain(cluster, expected)) return false;
                 changed = true;
             }
