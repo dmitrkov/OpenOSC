@@ -36,6 +36,7 @@ public:
     bool flush();
     bool finish();
     const Geometry& geometry() const { return geometry_; }
+    bool bootLocked() const { return disk_.bootLocked(); }
     const char* error() const { return error_; }
     static uint16_t u16(const uint8_t* p) { return p[0] | (uint16_t(p[1]) << 8); }
     static uint32_t u32(const uint8_t* p) { return u16(p) | (uint32_t(u16(p + 2)) << 16); }

@@ -22,9 +22,11 @@ void RecoveryScreens::fatReport(const fat::Report& r) {
 }
 void RecoveryScreens::fatRepairConfirm(const fat::Report& r, bool yes) {
     confirm("REPAIR FAT?", "FILESYSTEM METADATA WILL BE CHANGED.", yes);
-    screen_.text(8, 64, "UNLINKED CLUSTERS:"); screen_.number(122, 64, r.lostClusters);
-    screen_.text(8, 84, "UNLINKED DATA WILL BE FREED.", Display::Red);
-    screen_.text(8, 104, "KEEP POWER ON UNTIL COMPLETE.");
+    screen_.text(8, 64, "UNLINKED FOLDERS:"); screen_.number(122, 64, r.lostDirectories);
+    screen_.text(160, 64, "FILES:"); screen_.number(204, 64, r.lostFiles);
+    screen_.text(8, 80, r.restoresOpenosc ? "/OPENOSC GOES BACK IN PLACE." : "NOTHING THAT HOLDS DATA IS FREED.");
+    screen_.text(8, 96, "LOST DATA GOES TO FOUND.NNN AND FILENNNN.CHK.");
+    screen_.text(8, 112, "KEEP POWER ON UNTIL COMPLETE.", Display::Red);
     screen_.present();
 }
 void RecoveryScreens::fatMirrorConfirm(const fat::Report& r, bool yes) {

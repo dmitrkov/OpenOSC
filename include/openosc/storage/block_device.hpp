@@ -28,6 +28,7 @@ public:
     bool prepareFormat();
     bool completeFormat();
     unsigned formatFatCopies() const { return protectedFormat_ ? 1U : 2U; }
+    bool journaled() const { return journal_.active(); }
 private:
     bool valid(uint32_t lba, uint32_t count, MediaOwner requester) const;
     bool writeBlock(uint32_t physical);

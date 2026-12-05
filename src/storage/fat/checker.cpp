@@ -10,10 +10,19 @@ void Checker::mark(uint32_t cluster, bool set) {
 }
 // The tree and the allocation as entry() reads them now (Volume::source): what report_ already holds
 // from the raw metadata, plus the reserved entries, the traversal and the orphan bitmap.
-bool Checker::traverse() {
-    hasLabel_ = false;
+bool Checker::traverse(bool linked) {
+    hasLabel_ = hasRoot_ = false;
+    freeRootEntries_ = 0;
     std::memset(bitmap_, 0, sizeof bitmap_);
-    return reserved() && directory(volume_.geometry().rootCluster, true, 0, false) && allocation();
+    if (!reserved() || !directory(volume_.geometry().rootCluster, true, 0, false)) return false;
+    for (uint32_t i = 0; linked && i < topCount_; ++i) {
+        Head head;
+        uint32_t count;
+        if (!inspect(tops_[i], head)) return false;
+        // As relink() leaves them: a folder one level under the root, a file the length of its chain.
+        if (head.directory ? !directory(tops_[i], false, 1, false) : !claim(tops_[i], count)) return false;
+    }
+    return allocation();
 }
 bool Checker::mirrorCandidate() const {
     const auto& g = volume_.geometry();
@@ -67,13 +76,13 @@ bool Checker::check() {
         fingerprint_ = read;
         report_ = raw;
     }
-    if (!traverse()) return false;
+    if (!traverse() || !orphans()) return false;
     report_.mirrorRestorable = restorable;
     if (!volume_.read(g.start, buffer_)) return false;
     const unsigned extended = g.bits == 32 ? 66 : 38;
     const unsigned labelOffset = g.bits == 32 ? 71 : 43;
     const uint8_t* expected = hasLabel_ ? label_ : reinterpret_cast<const uint8_t*>("NO NAME    ");
-    if (buffer_[extended] == 0x29) {
+    if (buffer_[extended] == 0x29 && !volume_.bootLocked()) {
         bool blank = true;
         for (unsigned i = 0; i < 11; ++i) if (buffer_[labelOffset + i] != ' ') blank = false;
         report_.label = std::memcmp(buffer_ + labelOffset, expected, 11) && (!blank || hasLabel_);

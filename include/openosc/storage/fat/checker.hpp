@@ -6,6 +6,10 @@ namespace openosc::fat {
 struct Report {
     uint32_t files = 0, directories = 0, erasedEntries = 0, directorySizes = 0;
     uint32_t lostClusters = 0, freeClusters = 0, badClusters = 0;
+    // What repair links back into the root: lost folders that hold anything (FOUND.nnn, or /openosc when
+    // that is the one lost) and lost file chains (FILEnnnn.CHK). Lost empty folders are freed.
+    uint32_t lostDirectories = 0, lostFiles = 0;
+    bool restoresOpenosc = false;
     uint32_t chainErrors = 0, invalidEntries = 0, mirrorErrors = 0;
     // Mismatching FAT sector pairs with an erased tail on exactly one side.
     uint32_t erasedFatSectors = 0;
@@ -33,6 +37,10 @@ public:
     static constexpr uint32_t MaxFatSectors = ((MaxClusters + 2) * 4 + 511) / 512;
     Checker(SectorDevice& disk, Observer& observer) : volume_(disk), observer_(observer) {}
     bool check();
+    // Lost data is linked back into the root, never freed: a lost folder that holds anything as /openosc
+    // (when /openosc is missing and the folder has its subfolders) or FOUND.nnn, a lost file chain as
+    // FILEnnnn.CHK. Only lost empty folders are freed. Refused before any write when the root has too few
+    // free entries.
     bool repair(uint32_t expectedFingerprint);
     // Host FAT drivers leave the dirty flag after a session ended without unmount, and the factory boot
     // renames the volume in the root entry only (f_setlabel), so BPB and root labels disagree. Repairs
@@ -50,10 +58,25 @@ public:
     const Report& report() const { return report_; }
     const char* error() const { return error_ ? error_ : volume_.error(); }
 private:
+    // A lost chain's first cluster: a folder when its first entry is "." naming that cluster.
+    struct Head { bool directory = false, live = false; uint32_t parent = 0; unsigned layout = 0; };
+    // Lost chains and folders repair links into the root; more never fit a FAT12/16 root.
+    static constexpr unsigned MaxTops = 512;
+    static bool shortName(const char* path, uint8_t* name); // A path's last part as an 8.3 entry name (11 bytes).
+    bool orphans();
+    bool narrow();
+    bool inspect(uint32_t cluster, Head& head);
+    bool adopt(uint32_t cluster, uint32_t top, unsigned depth);
+    bool chainClusters(uint32_t cluster, uint32_t& count);
+    bool tops();
+    bool relink();
+    bool rootSector(uint32_t index, uint32_t& sector);
+    bool rootHas(const uint8_t* name, bool& has);
+    bool place(const uint8_t* entry);
     bool metadata();
     static bool erasedTail(const uint8_t* target, const uint8_t* source, uint32_t bytes);
     bool reserved();
-    bool traverse();
+    bool traverse(bool linked = false); // linked: as if the lost tops were already in the root.
     bool trial(FatSource source, const Report& raw, bool& blocked);
     bool mirrorCandidate() const;
     bool allocation();
@@ -70,7 +93,9 @@ private:
     Report report_{};
     Crc32 fingerprint_;
     const char* error_ = nullptr;
-    bool hasLabel_ = false;
+    bool hasLabel_ = false, hasRoot_ = false; // hasRoot_: the root has an OPENOSC entry, file or folder.
+    uint32_t freeRootEntries_ = 0, topCount_ = 0, emptyClusters_ = 0;
+    uint32_t tops_[MaxTops]{};
     uint8_t label_[11]{};
     alignas(4) uint8_t buffer_[4096];
     uint8_t bitmap_[(MaxClusters + 2 + 7) / 8];

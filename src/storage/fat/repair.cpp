@@ -7,10 +7,15 @@ bool Checker::repair(uint32_t expectedFingerprint) {
     if (report_.blocked()) return fail("AMBIGUOUS DAMAGE. REPAIR ON PC.");
     if (report_.fingerprint != expectedFingerprint) return fail("DISK CHANGED. CHECK AGAIN.");
     if (!report_.fixes()) return true;
+    if (topCount_ > freeRootEntries_ || topCount_ > MaxTops) return fail("ROOT DIRECTORY FULL. REPAIR ON PC.");
     const auto& g = volume_.geometry();
+    // Lost data first, then the directory fixes over the whole tree, the linked folders included. What no
+    // entry reaches after that (lost empty folders) is the orphan set repairAllocation() frees.
+    if (!relink()) return false;
     observer_.progress("REPAIRING DIRECTORY METADATA", 0, 1);
-    if (!directory(g.rootCluster, true, 0, true) || !repairAllocation()
-        || !repairMetadata() || !volume_.finish()) return false;
+    if (!directory(g.rootCluster, true, 0, true)) return false;
+    report_ = {};
+    if (!traverse() || !repairAllocation() || !repairMetadata() || !volume_.finish()) return false;
     if (!check()) return false;
     return (!report_.blocked() && !report_.fixes()) || fail("FAT ERRORS REMAIN AFTER REPAIR");
 }
@@ -66,7 +71,8 @@ bool Checker::repairMetadata() {
         if (!volume_.read(sector, buffer_)) return false;
         buffer_[flags] &= ~1U;
         const void* value = hasLabel_ ? static_cast<const void*>(label_) : static_cast<const void*>("NO NAME    ");
-        if (buffer_[g.bits == 32 ? 66 : 38] == 0x29) std::memcpy(buffer_ + label, value, 11);
+        // A boot-locked BPB keeps its label: only the state flags may change there.
+        if (buffer_[g.bits == 32 ? 66 : 38] == 0x29 && !volume_.bootLocked()) std::memcpy(buffer_ + label, value, 11);
         if (!volume_.write(sector, buffer_)) return false;
     }
     if (g.bits == 32 && g.infoSector && g.infoSector != 0xffff) {

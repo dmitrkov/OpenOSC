@@ -1,0 +1,263 @@
+#include "openosc/storage/fat/checker.hpp"
+#include "openosc/storage/layout.hpp"
+#include <cstdio>
+#include <cstring>
+
+// Lost clusters as chains and trees: which ones repair links back into the root, under which name. The
+// orphan bitmap that allocation() leaves is narrowed in place to the tops of those trees. Before repair
+// may write, check() walks the tree as if the tops were already linked: any chain or entry error there, or
+// any lost cluster left over besides empty folders, makes the damage ambiguous (blocked).
+namespace openosc::fat {
+namespace {
+constexpr unsigned MaxDepth = 24; // As the tree walk (directories.cpp).
+uint32_t start(const uint8_t* entry, unsigned bits) {
+    return Volume::u16(entry + 26) | (bits == 32 ? uint32_t(Volume::u16(entry + 20)) << 16 : 0);
+}
+void setStart(uint8_t* entry, uint32_t cluster) {
+    entry[26] = uint8_t(cluster); entry[27] = uint8_t(cluster >> 8);
+    entry[20] = uint8_t(cluster >> 16); entry[21] = uint8_t(cluster >> 24);
+}
+bool erased(const uint8_t* entry) {
+    for (unsigned i = 0; i < 32; ++i) if (entry[i] != 0xff) return false;
+    return true;
+}
+// An entry that names a file or folder: not free, erased, a long name part, the label or a dot entry.
+bool live(const uint8_t* entry) {
+    return entry[0] && entry[0] != 0xe5 && entry[0] != '.' && entry[11] != 0x0f && !(entry[11] & 8) && !erased(entry);
+}
+bool dotEntry(const uint8_t* entry, unsigned dots) {
+    for (unsigned i = 0; i < 11; ++i) if (entry[i] != (i < dots ? '.' : ' ')) return false;
+    return entry[11] & 16;
+}
+} // namespace
+
+bool Checker::shortName(const char* path, uint8_t* name) {
+    const char* base = std::strrchr(path, '/');
+    base = base ? base + 1 : path;
+    const size_t length = std::strlen(base);
+    if (!length || length > 8) return false;
+    std::memset(name, ' ', 11);
+    for (size_t i = 0; i < length; ++i) {
+        const char c = base[i];
+        if (c == '.' || c == ' ') return false;
+        name[i] = c >= 'a' && c <= 'z' ? c - ('a' - 'A') : c;
+    }
+    return true;
+}
+bool Checker::inspect(uint32_t cluster, Head& head) {
+    const auto& g = volume_.geometry();
+    head = {};
+    if (!volume_.read(g.clusterSector(cluster), buffer_)) return false;
+    if (!dotEntry(buffer_, 1) || start(buffer_, g.bits) != cluster) return true; // A file's data.
+    head.directory = true;
+    if (dotEntry(buffer_ + 32, 2)) head.parent = start(buffer_ + 32, g.bits);
+    for (uint32_t steps = 0; steps < g.clusters && g.validCluster(cluster); ++steps) {
+        for (unsigned s = 0; s < g.clusterSectors; ++s) {
+            if (!volume_.read(g.clusterSector(cluster) + s, buffer_)) return false;
+            observer_.checkpoint();
+            for (unsigned i = 0; i < g.sectorBytes / 32u; ++i) {
+                const uint8_t* entry = buffer_ + i * 32;
+                if (!entry[0]) return true;
+                if (!live(entry)) continue;
+                head.live = true;
+                if (!(entry[11] & 16)) continue;
+                for (const auto& folder : storage::Layout::Directories) {
+                    uint8_t name[11];
+                    if (folder.path != storage::Layout::Root && shortName(folder.path, name) && !std::memcmp(entry, name, 11))
+                        ++head.layout;
+                }
+            }
+        }
+        if (!volume_.entry(cluster, cluster)) return false;
+    }
+    return true;
+}
+bool Checker::chainClusters(uint32_t cluster, uint32_t& count) {
+    const auto& g = volume_.geometry();
+    for (count = 0; g.validCluster(cluster) && count < g.clusters; ++count)
+        if (!volume_.entry(cluster, cluster)) return false;
+    return true;
+}
+// Only the first cluster of each lost chain stays marked. Walking on from a marked cluster clears it; a
+// marked cluster below `c` started its own walk already, so the rest is done. Reaching an unmarked cluster
+// means a lost chain joins another chain or loops (FatFs never does either), and a chain that ends in a
+// bad or reserved value is broken: damage to the FAT itself, left to a PC repair.
+bool Checker::narrow() {
+    const auto& g = volume_.geometry();
+    for (uint32_t c = 2; c < g.clusters + 2; ++c) {
+        if (!(c & 255)) observer_.checkpoint();
+        if (!marked(c)) continue;
+        for (uint32_t current = c, next, steps = 0; steps < g.clusters; ++steps, current = next) {
+            if (!volume_.entry(current, next)) return false;
+            if (next >= g.eoc()) break;
+            if (!g.validCluster(next) || !marked(next)) { ++report_.chainErrors; break; }
+            mark(next, false);
+            if (next < c) break;
+        }
+    }
+    return true;
+}
+// A lost folder's entries: each lost chain it names is linked through it, not a top. A child below `top`
+// was a top candidate before, so its own entries were adopted then; above `top`, they are adopted now.
+// Clearing each cluster once also ends a loop of folders.
+bool Checker::adopt(uint32_t cluster, uint32_t top, unsigned depth) {
+    const auto& g = volume_.geometry();
+    if (depth > MaxDepth) { ++report_.chainErrors; return true; }
+    for (uint32_t steps = 0; steps < g.clusters && g.validCluster(cluster); ++steps) {
+        for (unsigned s = 0; s < g.clusterSectors; ++s) {
+            const uint32_t sector = g.clusterSector(cluster) + s;
+            if (!volume_.read(sector, buffer_)) return false;
+            observer_.checkpoint();
+            for (unsigned i = 0; i < g.sectorBytes / 32u; ++i) {
+                const uint8_t* entry = buffer_ + i * 32;
+                if (!entry[0]) return true;
+                const uint32_t child = start(entry, g.bits);
+                if (!live(entry) || !g.validCluster(child) || !marked(child)) continue;
+                mark(child, false);
+                if ((entry[11] & 16) && child > top
+                    && (!adopt(child, top, depth + 1) || !volume_.read(sector, buffer_))) return false;
+            }
+        }
+        if (!volume_.entry(cluster, cluster)) return false;
+    }
+    return true;
+}
+// The marks left after adoption: each a top to link back, or a lost empty folder to free.
+bool Checker::tops() {
+    const auto& g = volume_.geometry();
+    topCount_ = emptyClusters_ = 0;
+    Head head;
+    for (uint32_t c = 2; c < g.clusters + 2; ++c) {
+        if (!marked(c)) continue;
+        if (!inspect(c, head)) return false;
+        if (head.directory && !head.live) {
+            uint32_t count;
+            if (!chainClusters(c, count)) return false;
+            emptyClusters_ += count;
+            continue;
+        }
+        if (topCount_ < MaxTops) tops_[topCount_] = c;
+        ++topCount_;
+        if (!head.directory) ++report_.lostFiles;
+        else {
+            ++report_.lostDirectories;
+            report_.restoresOpenosc |= !hasRoot_ && !head.parent && head.layout >= 2;
+        }
+    }
+    return true;
+}
+bool Checker::orphans() {
+    const auto& g = volume_.geometry();
+    topCount_ = emptyClusters_ = 0;
+    if (!report_.lostClusters) return true;
+    if (!narrow()) return false;
+    Head head;
+    for (uint32_t c = 2; c < g.clusters + 2; ++c) {
+        if (marked(c) && (!inspect(c, head) || (head.directory && !adopt(c, c, 1)))) return false;
+    }
+    if (!tops()) return false;
+    if (report_.blocked() || topCount_ > MaxTops) return true;
+    // The tree as relink() would leave it, before anything is written. A read failure ends the check;
+    // a walk the tree refuses (a broken folder chain, the depth limit) is damage like any other.
+    const Report found = report_;
+    const bool root = hasRoot_, label = hasLabel_;
+    report_ = {};
+    const bool walked = traverse(true);
+    if (!walked && volume_.error()) return false;
+    const bool clean = walked && !report_.chainErrors && !report_.invalidEntries && report_.lostClusters == emptyClusters_;
+    report_ = found;
+    hasRoot_ = root; hasLabel_ = label;
+    error_ = nullptr;
+    if (!clean) ++report_.chainErrors;
+    return true;
+}
+// The n-th sector of the root directory; false past its end.
+bool Checker::rootSector(uint32_t index, uint32_t& sector) {
+    const auto& g = volume_.geometry();
+    if (g.bits != 32) {
+        sector = g.rootSector + index;
+        return index < g.rootSectors;
+    }
+    uint32_t cluster = g.rootCluster;
+    for (uint32_t steps = index / g.clusterSectors; steps; --steps) {
+        if (!volume_.entry(cluster, cluster) || !g.validCluster(cluster)) return false;
+    }
+    sector = g.clusterSector(cluster) + index % g.clusterSectors;
+    return g.validCluster(cluster);
+}
+bool Checker::rootHas(const uint8_t* name, bool& has) {
+    has = false;
+    uint32_t sector;
+    for (uint32_t index = 0; rootSector(index, sector); ++index) {
+        if (!volume_.read(sector, buffer_)) return false;
+        for (unsigned i = 0; i < volume_.geometry().sectorBytes / 32u; ++i) {
+            const uint8_t* entry = buffer_ + i * 32;
+            if (!entry[0]) return true;
+            if (live(entry) && !std::memcmp(entry, name, 11)) { has = true; return true; }
+        }
+    }
+    return true;
+}
+// Into the first free root entry: deleted, never used, or erased (the repair walk marks those deleted).
+bool Checker::place(const uint8_t* entry) {
+    uint32_t sector;
+    for (uint32_t index = 0; rootSector(index, sector); ++index) {
+        if (!volume_.read(sector, buffer_)) return false;
+        for (unsigned i = 0; i < volume_.geometry().sectorBytes / 32u; ++i) {
+            uint8_t* slot = buffer_ + i * 32;
+            if (slot[0] && slot[0] != 0xe5 && !erased(slot)) continue;
+            std::memcpy(slot, entry, 32);
+            return volume_.write(sector, buffer_);
+        }
+    }
+    return fail("ROOT DIRECTORY FULL. REPAIR ON PC.");
+}
+bool Checker::relink() {
+    const auto& g = volume_.geometry();
+    bool restore = report_.restoresOpenosc;
+    unsigned found = 0, file = 0;
+    for (uint32_t i = 0; i < topCount_; ++i) {
+        const uint32_t c = tops_[i];
+        Head head;
+        if (!inspect(c, head)) return false;
+        uint8_t entry[32]{};
+        bool taken = true;
+        if (head.directory && restore && !head.parent && head.layout >= 2) {
+            shortName(storage::Layout::Root, entry);
+            if (!rootHas(entry, taken)) return false;
+            entry[12] = taken ? 0 : 0x08; // FatFs's lower-case base name: the entry f_mkdir("/openosc") made.
+            restore = false;
+        }
+        while (taken) {
+            char name[12];
+            if (head.directory ? found > 999 : file > 9999) return fail("TOO MANY LOST ITEMS. REPAIR ON PC.");
+            if (head.directory) std::snprintf(name, sizeof name, "FOUND   %03u", found++);
+            else std::snprintf(name, sizeof name, "FILE%04uCHK", file++);
+            std::memcpy(entry, name, 11);
+            if (!rootHas(entry, taken)) return false;
+        }
+        if (head.directory) {
+            // The folder's own "." entry keeps its times; ".." now names the root.
+            const uint32_t sector = g.clusterSector(c);
+            if (!volume_.read(sector, buffer_)) return false;
+            std::memcpy(entry + 13, buffer_ + 13, 13);
+            entry[11] = 16;
+            if (dotEntry(buffer_ + 32, 2) && start(buffer_ + 32, g.bits)) {
+                setStart(buffer_ + 32, 0);
+                if (!volume_.write(sector, buffer_)) return false;
+            }
+        } else {
+            uint32_t count;
+            if (!chainClusters(c, count)) return false;
+            const uint64_t bytes = uint64_t(count) * g.clusterBytes();
+            if (bytes > 0xffffffffu) return fail("LOST FILE TOO LARGE. REPAIR ON PC.");
+            entry[11] = 0x20;
+            Volume::put32(entry + 28, uint32_t(bytes));
+        }
+        setStart(entry, c);
+        if (!place(entry)) return false;
+        observer_.progress("LINKING LOST DATA", i + 1, topCount_);
+    }
+    return true;
+}
+} // namespace openosc::fat
