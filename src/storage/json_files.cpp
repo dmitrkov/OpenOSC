@@ -65,13 +65,25 @@ bool JsonFiles::write(const char* path, const char* text, size_t bytes) {
     char temporary[PathBytes], previous[PathBytes];
     std::snprintf(temporary, sizeof temporary, "%s.tmp", path);
     if (!previousPath(path, previous, sizeof previous)) return false;
+    // A full volume (fork #19): the previous copy makes room for the new file, as the rename below
+    // would replace it anyway; `path` itself stays until the new file is verified.
+    FATFS* fs = nullptr;
+    DWORD free = 0;
+    if (exists == FR_OK && f_getfree("", &free, &fs) == FR_OK && fs
+        && free < (bytes + size_t(fs->csize) * fs->ssize - 1) / (size_t(fs->csize) * fs->ssize)) {
+        const FRESULT removed = f_unlink(previous);
+        if (removed != FR_OK && removed != FR_NO_FILE) return false;
+    }
     FIL file{};
     if (f_open(&file, temporary, FA_WRITE | FA_CREATE_ALWAYS) != FR_OK) return false;
     UINT written = 0;
     const FRESULT write = f_write(&file, text, bytes, &written);
     const FRESULT synced = f_sync(&file), closed = f_close(&file);
     if (write != FR_OK || written != bytes || synced != FR_OK || closed != FR_OK
-        || !matches(temporary, text, bytes)) return false;
+        || !matches(temporary, text, bytes)) {
+        f_unlink(temporary); // No partial or empty copy left beside `path`.
+        return false;
+    }
     bool moved = false;
     if (exists == FR_OK) {
         const FRESULT removed = f_unlink(previous);
