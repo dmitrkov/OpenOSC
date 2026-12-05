@@ -37,7 +37,7 @@ public:
     const Network *network(unsigned index) const { return index < networkCount_ ? networks_ + index : nullptr; }
     unsigned networkCount() const { return networkCount_; }
     bool scanning() const { return loadingNetworks_ || (status_.flags & Flag::Scanning); }
-    // Station refused for want of a saved network since the companion woke, with no Join since (fork #6).
+    // Station refused for want of a saved network since the companion woke, and not in Station since (fork #6).
     bool noNetwork() const { return noNetwork_; }
     uint32_t time(uint32_t now) const;
     unsigned revision() const { return revision_; }

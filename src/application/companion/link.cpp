@@ -258,6 +258,7 @@ void Link::accept(const Frame &frame, uint32_t now, InstrumentUsb &usb) {
             next.developmentAvailable != status_.developmentAvailable || next.developmentEnabled != status_.developmentEnabled ||
             std::strcmp(next.ssid, status_.ssid) || std::strcmp(next.apPassword, status_.apPassword)) ++revision_;
         status_ = next;
+        if (next.mode == Mode::Station) noNetwork_ = false; // A network saved, from any side (fork #6).
         if (frame.command == Command::Hello && state_ == State::Starting) {
             state_ = State::On; notice_ = TextId::Count; ++revision_;
         }
@@ -304,7 +305,6 @@ void Link::accept(const Frame &frame, uint32_t now, InstrumentUsb &usb) {
         }
         break;
     default:
-        if (frame.command == Command::Join) noNetwork_ = false; // A network saved: Station again (fork #6).
         notice_ = TextId::Count; statusAt_ = now; ++revision_; break;
     }
 }

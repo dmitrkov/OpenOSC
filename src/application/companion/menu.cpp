@@ -306,14 +306,19 @@ void ApplicationController::quickWifiKeys(ui::SoftKeys &keys) {
 }
 // F1 the companion's power, F2 the next Wi-Fi mode while it is awake: true when the key was theirs.
 bool ApplicationController::quickWifi(uint32_t keys, uint32_t now) {
-    // A panel closed without a key (SCPI) leaves the flag until the next refresh: never the screen's F1/F2.
-    if (!quickWifi_ || panel_ == Panel::None || !(keys & (Keypad::F1 | Keypad::F2))) return false;
+    if (!(keys & (Keypad::F1 | Keypad::F2))) return false;
+    refreshSoftKeys(); // The keys of the panel in front now, even one a command opened or closed.
+    if (!quickWifi_) return false;
     auto &link = companion::link();
+    const auto state = link.state();
     link.activity();
-    if (keys & Keypad::F1) companionPower(now);
-    else if (link.state() == Link::State::On &&
-             !link.set(Command::Mode, uint8_t(companion::nextMode(link.status().mode, link.noNetwork()))))
-        view_.notify(Tooltip::Unavailable, tr(TextId::MsgCompanionCommandUnavailable), now);
+    if (keys & Keypad::F1) {
+        if (state != Link::State::Starting && state != Link::State::Stopping) companionPower(now); // "...": inert.
+    } else if (state == Link::State::On) {
+        const auto mode = companion::nextMode(link.status().mode, link.noNetwork());
+        if (mode == link.status().mode) view_.notify(Tooltip::Unavailable, tr(TextId::MsgCompanionChooseFind), now); // AP, no network.
+        else if (!link.set(Command::Mode, uint8_t(mode))) view_.notify(Tooltip::Unavailable, tr(TextId::MsgCompanionCommandUnavailable), now);
+    }
     refreshSoftKeys();
     return true;
 }

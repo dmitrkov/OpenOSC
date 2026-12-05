@@ -13,9 +13,8 @@ enum class WifiPower : uint8_t { Off, Busy, On };
 // The quick Wi-Fi keys of a panel's rows (fork #6): F1 the companion's power, as the Wireless Module menu's
 // Power row; F2, while it is awake, its Wi-Fi mode, Station and Access Point in turn (companion::nextMode).
 inline void wifiKeys(SoftKeys &keys, WifiPower power, companion::Mode mode) {
-    // Waking or going to sleep, F1 still acts: it puts a waking companion back to sleep.
     keys.keys[0] = {"Wi-Fi", power == WifiPower::On ? TextRef(TextId::On) : power == WifiPower::Off ? TextRef(TextId::Off) : TextRef("..."),
-                    true};
+                    power != WifiPower::Busy}; // Waking or going to sleep: the key waits.
     if (power == WifiPower::On) keys.keys[1] = {TextId::CompanionWifiMode, wifiModeName(mode), true};
 }
 } // namespace openosc::ui

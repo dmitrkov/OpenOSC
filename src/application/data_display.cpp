@@ -104,7 +104,9 @@ void ApplicationController::refreshSoftKeys() {
     } else if (panel_ != Panel::None) {
         keys = Keys::list(editing);
 #if defined(__arm__)
-        if (!editing) quickWifiKeys(keys); // F1 and F2 are free on a panel's rows (fork #6).
+        // F1 and F2 are free on a panel's rows (fork #6); the Wireless Module menu has its own Power row, and
+        // Bode's setup rows take their keys before onKeys gets to them.
+        if (!editing && panel_ != Panel::Companion && panel_ != Panel::Bode) quickWifiKeys(keys);
 #endif
     }
     else if (decoderScreen()) { // Plan §4.4: Protocol, View, Jump (HOLD only), back to the Scope or Detail back.
