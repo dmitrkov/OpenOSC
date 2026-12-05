@@ -1,6 +1,7 @@
 #include "openosc/screenshot/writer.hpp"
 #include "openosc/i18n/text.hpp"
 #include "openosc/storage/directories.hpp"
+#include "openosc/storage/fat_write.hpp"
 #include "openosc/storage/layout.hpp"
 #include "openosc/update/crc32.hpp"
 #include <cstdio>
@@ -81,7 +82,7 @@ void ScreenshotWriter::service() {
     if (chunk>bytesLeft_) { fail(tr(TextId::CsvNotEnoughFreeSpace)); return; }
     if (chunk) {
         UINT written=0;
-        if (f_write(&file_,buffer_,chunk,&written)!=FR_OK) { fail(tr(TextId::MsgScreenshotWriteFailed)); return; }
+        if (storage::writeLinked(file_,buffer_,chunk,written)!=FR_OK) { fail(tr(TextId::MsgScreenshotWriteFailed)); return; }
         if (written!=chunk) { fail(tr(TextId::CsvNotEnoughFreeSpace)); return; }
         bytesLeft_-=written;
     }

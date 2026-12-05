@@ -1,4 +1,5 @@
 #include "openosc/companion/file_storage.hpp"
+#include "openosc/storage/fat_write.hpp"
 #include "openosc/storage/open_readers.hpp"
 #include "openosc/storage/font_pack_file.hpp"
 #include "openosc/ui/external_fonts/external_fonts.hpp"
@@ -211,7 +212,7 @@ FileStorage::Status FileStorage::perform(Operation op, const uint8_t *data, unsi
     case Operation::Write: {
         if (!upload_ || !size || size > left_) return Status::Invalid;
         UINT done;
-        const auto result = f_write(&file_, data, size, &done);
+        const auto result = storage::writeLinked(file_, data, size, done);
         if (result != FR_OK) return status(result);
         if (done != size) return Status::Full;
         left_ -= done;

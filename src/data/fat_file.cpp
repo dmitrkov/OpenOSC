@@ -1,5 +1,6 @@
 #include "openosc/data/fat_file.hpp"
 #include "openosc/storage/directories.hpp"
+#include "openosc/storage/fat_write.hpp"
 #include "openosc/storage/layout.hpp"
 #include "openosc/data/status.hpp"
 #include "openosc/platform/board.hpp"
@@ -69,7 +70,7 @@ bool FatDataFile::write(const void *data, size_t bytes) {
     if (!open_ || (!data && bytes) || bytes > UINT_MAX)
         return fail(DataStatus::InvalidArgument);
     UINT count = 0;
-    if (f_write(&file_, data, bytes, &count) != FR_OK)
+    if (storage::writeLinked(file_, data, bytes, count) != FR_OK)
         return fail(DataStatus::IoError);
     if (count != bytes) // FatFs found no free cluster.
         return fail(DataStatus::NoSpace);

@@ -1,4 +1,5 @@
 #include "openosc/application/firmware_upload.hpp"
+#include "openosc/storage/fat_write.hpp"
 #include "openosc/storage/layout.hpp"
 #include "openosc/storage/open_readers.hpp"
 #include "openosc/settings/json_workspace.hpp"
@@ -41,7 +42,7 @@ int FirmwareUpload::write(const void *owner, const char *name, uint32_t offset, 
         return -222;
     }
     UINT done = 0;
-    if (f_write(&file_, data, UINT(size), &done) != FR_OK || done != size) { cancel(); return -200; } // Also a full volume.
+    if (storage::writeLinked(file_, data, UINT(size), done) != FR_OK || done != size) { cancel(); return -200; } // Also a full volume.
     crc_.update(data, size); written_ += uint32_t(size);
     return 0;
 }
