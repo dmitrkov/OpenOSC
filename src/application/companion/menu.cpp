@@ -3,7 +3,9 @@
 #include "openosc/i18n/text.hpp"
 #include "openosc/companion/wifi_power.hpp"
 #if defined(__arm__)
+#include "openosc/application/bode_csv_file.hpp"
 #include "openosc/application/controller.hpp"
+#include "openosc/application/decode_csv_file.hpp"
 #include "openosc/companion/file_storage.hpp"
 #include "openosc/platform/board.hpp"
 #include "openosc/usb/instrument_usb.hpp"
@@ -293,7 +295,9 @@ void ApplicationController::serviceCompanion(uint32_t now, scpi::Engine &engine)
     auto &link = companion::link();
     if (panel_ != Panel::Companion && !link.needsService(now)) return;
     const bool storageReady = uiReady_ && fs_.mounted() && shutdown_ == Shutdown::None && !recoveryPending_;
+    // No writer of a .TMP runs while the web may delete or download one (fork #19).
     companion::serviceFileStorage(now, storageReady, storageReady && !shots_.busy() &&
+        !decodeCsvFile().busy() && !bodeCsvFile().busy() &&
         !data_.scopeRecording() && !data_.meterLogger().active() && !data_.meterSession().active() &&
         !imageReader_.busy() && panel_ != Panel::Images && !capturesBrowsing() && !sessionsBrowsing() && !awgFiles_ &&
         !upload_.open()); // An SCPI firmware upload owns its .TMP and the name it replaces in /openosc/UPDATE.

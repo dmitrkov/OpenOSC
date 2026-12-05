@@ -21,6 +21,7 @@ private:
     uint32_t activity_ = 0, left_ = 0;
     unsigned pathSize_[2]{};
     char path_[2][files::PathBytes]{};
+    char stage_[files::PathBytes]{}; // The upload's staging file, beside its target.
     DIR directory_{};
     FILINFO entry_{};
     FIL file_{};

@@ -5,6 +5,7 @@
 #include "openosc/ui/external_fonts/external_fonts.hpp"
 #include "lvgl.h"
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
 #include <new>
 #include <strings.h>
@@ -14,7 +15,9 @@ namespace {
 using files::Operation;
 using files::Status;
 constexpr char Root[] = "/openosc";
-constexpr char Stage[] = "/openosc/.WEB-UPLOAD.TMP";
+// The upload's staging file, in the folder it goes to: its erases there, not in /openosc's own
+// directory block beside SETTINGS, SETCOPY and UPDATE (fork #19).
+constexpr char StageName[] = ".WEB-UPLOAD.TMP";
 
 Status status(FRESULT result) {
     switch (result) {
@@ -31,7 +34,9 @@ bool temporary(const char *name) {
     const auto length = std::strlen(name);
     return length >= 4 && !strcasecmp(name + length - 4, ".TMP");
 }
-bool validPath(const char *path, bool rootAllowed) {
+// temporaryAllowed: a writer's .TMP may be downloaded or deleted (fork #19), only while no writer runs
+// (mayModify_); never written, renamed or made, so a writer's name stays its own.
+bool validPath(const char *path, bool rootAllowed, bool temporaryAllowed = false) {
     constexpr unsigned length = sizeof Root - 1;
     if (std::strncmp(path, Root, length) || (path[length] != 0 && path[length] != '/')) return false;
     if (!path[length]) return rootAllowed;
@@ -42,7 +47,7 @@ bool validPath(const char *path, bool rootAllowed) {
             end[-1] == ' ' || end[-1] == '.') return false;
         for (const char *ch = p; ch < end; ++ch)
             if (uint8_t(*ch) < ' ' || std::strchr("\\:*?\"<>|", *ch)) return false;
-        if (!*end) return !temporary(p);
+        if (!*end) return temporaryAllowed || !temporary(p);
         p = end + 1;
     }
     return false;
@@ -100,7 +105,7 @@ bool FileStorage::close() {
         --storage::captureReaders;
     }
     if (closed && staged_) {
-        const auto removed = f_unlink(Stage);
+        const auto removed = f_unlink(stage_);
         closed = removed == FR_OK || removed == FR_NO_FILE;
     }
     download_ = upload_ = openDirectory_ = staged_ = false;
@@ -133,13 +138,12 @@ FileStorage::Status FileStorage::next(Frame &reply) {
         const auto result = f_readdir(&directory_, &entry_);
         if (result != FR_OK) return status(result);
         if (!*entry_.fname) return Status::End;
-        if (!temporary(entry_.fname)) {
-            reply.data[2] = (entry_.fattrib & AM_DIR) != 0;
-            put32(reply.data + 3, uint32_t(entry_.fsize));
-            reply.data[7] = std::strlen(entry_.fname);
-            reply.size = 8;
-            return readName(0, reply);
-        }
+        // Every entry, a writer's .TMP too (fork #19): a cut leaves them, and they may be deleted here.
+        reply.data[2] = (entry_.fattrib & AM_DIR) != 0;
+        put32(reply.data + 3, uint32_t(entry_.fsize));
+        reply.data[7] = std::strlen(entry_.fname);
+        reply.size = 8;
+        return readName(0, reply);
     } while (++skipped < 16);
     return Status::Skip; // The next request resumes the directory walk.
 }
@@ -149,10 +153,13 @@ FileStorage::Status FileStorage::beginUpload(uint32_t bytes) {
     const auto found = f_stat(path_[0], &info);
     if (found == FR_OK) return Status::Exists;
     if (found != FR_NO_FILE) return status(found);
-    // Only this service creates this hidden staging file. Reclaim it after a power failure.
-    const auto removed = f_unlink(Stage);
+    const char *slash = std::strrchr(path_[0], '/');
+    const int length = std::snprintf(stage_, sizeof stage_, "%.*s/%s", int(slash - path_[0]), path_[0], StageName);
+    if (length < 0 || size_t(length) >= sizeof stage_) return Status::Invalid;
+    // Only this service creates this staging file. Reclaim it after a power failure.
+    const auto removed = f_unlink(stage_);
     if (removed != FR_OK && removed != FR_NO_FILE) return status(removed);
-    const auto result = f_open(&file_, Stage, FA_CREATE_NEW | FA_WRITE);
+    const auto result = f_open(&file_, stage_, FA_CREATE_NEW | FA_WRITE);
     if (result != FR_OK) return status(result);
     staged_ = upload_ = true;
     left_ = bytes;
@@ -164,7 +171,7 @@ FileStorage::Status FileStorage::finishUpload() {
     const auto closed = f_close(&file_);
     if (closed != FR_OK) return status(closed);
     upload_ = false;
-    const auto result = f_rename(Stage, path_[0]);
+    const auto result = f_rename(stage_, path_[0]);
     if (result == FR_OK) staged_ = false;
     return status(result);
 }
@@ -181,7 +188,8 @@ FileStorage::Status FileStorage::perform(Operation op, const uint8_t *data, unsi
         path_[slot][offset] = 0;
         return Status::Ok;
     }
-    if (!pathSize_[0] || !validPath(path_[0], op == Operation::List || op == Operation::Next || op == Operation::Name))
+    if (!pathSize_[0] || !validPath(path_[0], op == Operation::List || op == Operation::Next || op == Operation::Name,
+                                    op == Operation::Download || op == Operation::Remove))
         return Status::Invalid;
     switch (op) {
     case Operation::List:
