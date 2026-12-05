@@ -56,6 +56,8 @@ struct Layout {
     static constexpr const char *InterleaveMatchPrevious = "/openosc/CALIBRATION/scope_interleave_match.previous.json";
     static constexpr const char *FactoryBackup = "/openosc/BACKUP/FACTORY_BOOT_08000000.bin";
     static constexpr const char *FactoryBackupTemporary = "/openosc/BACKUP/FACTORY_BOOT_08000000.tmp";
+    // The replaced backup while its successor takes the name (fork #20): never a moment without one.
+    static constexpr const char *FactoryBackupOld = "/openosc/BACKUP/FACTORY_BOOT_08000000.old";
     static constexpr const char *FactoryBackupMetadata = "/openosc/BACKUP/FACTORY_BOOT_08000000.txt";
 };
 } // namespace openosc::storage
