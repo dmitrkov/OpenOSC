@@ -141,10 +141,16 @@ void ApplicationController::applySettings(const Preferences &chosen, uint32_t no
     // Language: every view is built again in it (as a theme change does); the open Settings page is
     // redrawn after this, the instrument screen when Settings closes. Saved with the rest (changed()).
     if (chosen.language != prefs_.language) {
+        const uint8_t shown = i18n::language();
         if (selectLanguage(chosen.language)) {
             prefs_.language = chosen.language;
             rebuildView();
-        } else view_.notify(Tooltip::Critical, tr(TextId::MsgLanguageFontsMissing), now); // Kept: the fonts are missing.
+        } else {
+            view_.notify(Tooltip::Critical, tr(TextId::MsgLanguageFontsMissing), now); // Kept: the fonts are missing.
+            if (i18n::language() != shown) rebuildView(); // selectLanguage fell back to English.
+        }
+    } else if (chosen.language != i18n::language() && selectLanguage(chosen.language)) {
+        rebuildView(); // The language asked for, its fonts back since the start (fork #17); quiet if not.
     }
     prefs_.clockIndicator = chosen.clockIndicator; // Shown or hidden on the next display pass.
     prefs_.meter.largeReading = chosen.meter.largeReading;

@@ -18,12 +18,15 @@ bool PreferencesFile::readValid(const char* path, Preferences& output, bool& sto
 bool PreferencesFile::load() {
     // A busy workspace is unreadable now: nothing changes, nothing is archived or written.
     if (!JsonWorkspace::idle()) { error_ = TextId::MsgCannotReadSettingsJson; repaired_ = restored_ = false; return false; }
-    values_ = Preferences{}; error_ = TextId::Count; repaired_ = restored_ = false; foreign_[0] = 0;
+    values_ = Preferences{}; error_ = TextId::Count; repaired_ = restored_ = false;
     if (!fs_.mounted()) { error_ = TextId::MsgSettingsDiskIsNotAvailable; return false; }
     bool storageError = false;
     Preferences candidate;
+    // foreign_ only with the values it came with: a failed reload keeps the one the file still has.
+    char found[PreferencesJson::ForeignLanguageBytes] = "";
+    const auto take = [&] { values_ = candidate; std::memcpy(foreign_, found, sizeof found); };
     // A valid primary: read only, nothing written (SETCOPY is written by save(), the shutdown's).
-    if (readValid(Path, candidate, storageError, foreign_)) { values_ = candidate; return true; }
+    if (readValid(Path, candidate, storageError, found)) { take(); return true; }
     if (storageError) { error_ = TextId::MsgCannotReadSettingsJson; return false; }
     FILINFO info{};
     if (f_stat(Path, &info) == FR_OK) { // Present but invalid: kept aside, never overwritten.
@@ -37,20 +40,21 @@ bool PreferencesFile::load() {
     for (unsigned i = 1; i < 6; ++i) {
         const char *const path = !(i & 1) ? files[i / 2] : JsonFiles::previousPath(files[i / 2], previous, sizeof previous) ? previous : nullptr;
         if (!path) continue;
-        if (readValid(path, candidate, storageError, foreign_)) { values_ = candidate; restored_ = true; break; }
+        if (readValid(path, candidate, storageError, found)) { take(); restored_ = true; break; }
         if (storageError) { error_ = TextId::MsgCannotReadSettingsJson; return false; }
     }
+    if (!restored_) foreign_[0] = 0; // The defaults: no file had a language to keep.
     return save(values_);
 }
 bool PreferencesFile::save(const Preferences& values) {
     error_ = TextId::Count;
     if (!fs_.mounted() || storage::ensureDirectory(storage::Layout::Settings) != FR_OK) { error_ = TextId::MsgSettingsDiskIsNotAvailable; return false; }
-    if (values.language != i18n::English) foreign_[0] = 0; // A language chosen here replaces a newer one's.
     {
         JsonWorkspace::Text json; // Off the stack (JsonWorkspace); released before backup() takes it.
         const size_t bytes = json ? PreferencesJson::encode(values, json.data(), PreferencesJson::MaxBytes + 1, true, foreign_) : 0;
         if (!bytes || !JsonFiles::write(Path, json.data(), bytes)) { error_ = TextId::MsgCannotSaveSettingsJson; return false; }
     }
+    if (values.language != i18n::English) foreign_[0] = 0; // Saved: a language chosen here replaces a newer one's.
     values_ = values;
     Preferences check; bool storageError = false; // The copy only from a file that reads back valid.
     if (readValid(Path, check, storageError)) backup(); // At the save (power-off), not as a boot-time NOR write.

@@ -90,10 +90,18 @@ void test_a_foreign_language_code_survives_a_save() {
     TEST_ASSERT_TRUE(std::string(buffer, chosen).find("\"language\": \"uk\"") != std::string::npos);
 }
 
-// Only a code that looks like one is kept: anything else stays English, as before.
+// Only a code that looks like one is kept: anything else stays English, as before. 15 characters fit
+// ForeignLanguageBytes with its NUL; 16 do not.
 void test_a_foreign_value_that_is_no_code_is_not_kept() {
     const auto base = encode([] { Preferences p; p.language = i18n::find("de"); return p; }());
-    for (const char *value : {"\"xx yy\"", "\"abcdefghijklmnopq\"", "\"\"", "42"}) {
+    {
+        const auto json = replaced(base, "\"de\"", "\"abcdefghijklmno\"");
+        Preferences prefs;
+        char foreign[PreferencesJson::ForeignLanguageBytes] = "";
+        TEST_ASSERT_TRUE(PreferencesJson::parse(json.data(), json.size(), prefs, foreign));
+        TEST_ASSERT_EQUAL_STRING("abcdefghijklmno", foreign);
+    }
+    for (const char *value : {"\"xx yy\"", "\"abcdefghijklmnop\"", "\"\"", "42"}) {
         const auto json = replaced(base, "\"de\"", value);
         Preferences prefs;
         char foreign[PreferencesJson::ForeignLanguageBytes] = "set";

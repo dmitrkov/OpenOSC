@@ -16,6 +16,7 @@ public:
     // copy, else the defaults, written as the new JSON. A read error keeps the defaults and writes nothing.
     bool load();
     bool save(const Preferences& values); // False only when the JSON was not written.
+    void forgetForeignLanguage() { foreign_[0] = 0; } // Settings > Restore defaults: English is meant.
     const Preferences& values() const { return values_; }
     // The last failure in the language in force when it is read (nullptr: none): a message kept on
     // screen follows a language switch.
