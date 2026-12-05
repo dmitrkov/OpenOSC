@@ -28,6 +28,27 @@ bool Volume::flush() {
     return true;
 }
 bool Volume::finish() { return flush() && (disk_.sync() || fail("FAT SYNC FAILED")); }
+bool Volume::reserveSplitEntries(unsigned& marked) {
+    marked = 0;
+    const auto& g = geometry_;
+    if (g.bits != 12) return true; // FAT16/32 entries are 2 or 4 bytes at even offsets: never split.
+    for (uint32_t cluster = 2; cluster < g.clusters + 2; ++cluster) {
+        if ((cluster + cluster / 2) % g.sectorBytes != g.sectorBytes - 1u) continue; // Its 2 bytes in one sector.
+        uint32_t value;
+        if (!entry(cluster, value)) return false;
+        if (value) continue;
+        if (!setKept(cluster, g.bad())) return false;
+        ++marked;
+    }
+    return !marked || finish();
+}
+bool Volume::setKept(uint32_t cluster, uint32_t value) {
+    for (unsigned copy = 0; copy < geometry_.copies; ++copy) {
+        if (!geometry_.mirrored && copy != geometry_.activeFat) continue;
+        if (!setEntry(copy, cluster, value)) return false;
+    }
+    return true;
+}
 bool Volume::load(uint32_t sector) {
     if (sector == cachedSector_) return true;
     if (!flush() || !read(sector, cache_)) return false;

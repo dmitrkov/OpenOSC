@@ -1,5 +1,7 @@
 #include "openosc/storage/fat/formatter.hpp"
+#include "openosc/storage/fat/volume.hpp"
 #include "openosc/storage/filesystem.hpp"
+#include "openosc/storage/local_sectors.hpp"
 #include <cstring>
 
 namespace openosc::fat {
@@ -41,6 +43,11 @@ void Formatter::service() {
             if (result!=FR_MKFS_ABORTED) break;
         }
         if (result!=FR_OK) { fail("CANNOT CREATE FAT VOLUME",result); return; }
+        // FAT12 entries split across two sectors: bad before anything can allocate them (fork #20).
+        LocalSectors sectors(disk_);
+        Volume volume(sectors);
+        unsigned marked=0;
+        if (!volume.open() || !volume.reserveSplitEntries(marked)) { fail("CANNOT CREATE FAT VOLUME",FR_DISK_ERR); return; }
         state_=State::Directories;
     } else if (state_==State::Directories) {
         if (!fs_.mountPrepared()) { fail("CANNOT CREATE STANDARD DIRECTORIES",fs_.result()); return; }

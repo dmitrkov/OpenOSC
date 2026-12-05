@@ -84,13 +84,8 @@ bool Checker::directorySector(uint32_t sector, unsigned entries, bool root, unsi
 // The chain from `cluster` ends after `keep` clusters (in every FAT copy the volume keeps); the rest is
 // left unreachable for repairAllocation().
 bool Checker::endChain(uint32_t cluster, uint32_t keep) {
-    const auto& g = volume_.geometry();
     for (uint32_t i = 1; i < keep; ++i) if (!volume_.entry(cluster, cluster)) return false;
-    for (unsigned copy = 0; copy < g.copies; ++copy) {
-        if (!g.mirrored && copy != g.activeFat) continue;
-        if (!volume_.setEntry(copy, cluster, 0x0fffffff)) return false;
-    }
-    return volume_.flush();
+    return volume_.setKept(cluster, 0x0fffffff) && volume_.flush();
 }
 bool Checker::directory(uint32_t cluster, bool root, unsigned depth, bool repair) {
     const auto& g = volume_.geometry();

@@ -16,8 +16,17 @@ uint32_t bootSectorSize(const uint8_t* p) {
 }
 }
 
+// A volume without the journal keeps FAT copy 2 dirty in the cache after FatFs wrote copy 1 (fork #20):
+// the FAT's blocks, from the boot sector in scratch_ at `offset`, take FatPulseMs.
+void BlockDevice::fatRegion(uint64_t offset) {
+    const uint32_t bytes = little16(scratch_ + 11), reserved = little16(scratch_ + 14);
+    const uint32_t size = little16(scratch_ + 22) ? little16(scratch_ + 22) : little32(scratch_ + 36);
+    fatBegin_ = uint32_t(offset + uint64_t(reserved) * bytes);
+    fatEnd_ = uint32_t(offset + (uint64_t(reserved) + uint64_t(scratch_[16]) * size) * bytes);
+}
 bool BlockDevice::initialize() {
     cacheValid_ = dirty_ = failedFlush_ = protectedFormat_ = false;
+    fatBegin_ = fatEnd_ = 0;
     visibleBytes_ = nor_.geometry().capacity;
     blocked_ = !journal_.open(scratch_);
     if (blocked_) return false;
@@ -27,7 +36,7 @@ bool BlockDevice::initialize() {
         return true;
     }
     if (!nor_.read(0, scratch_, 512)) return false;
-    if (uint32_t size = bootSectorSize(scratch_)) { sectorSize_ = size; return true; }
+    if (uint32_t size = bootSectorSize(scratch_)) { sectorSize_ = size; fatRegion(0); return true; }
     // Preserve a valid existing MBR; inspect its partition using candidate LBA units.
     if (scratch_[510] == 0x55 && scratch_[511] == 0xaa) {
         uint32_t first = little32(scratch_ + 454);
@@ -36,6 +45,7 @@ bool BlockDevice::initialize() {
             if (first && offset + 512 <= nor_.geometry().capacity
                 && nor_.read(offset, scratch_, 512) && bootSectorSize(scratch_) == size) {
                 sectorSize_ = size;
+                fatRegion(offset);
                 return true;
             }
         }
@@ -99,7 +109,9 @@ bool BlockDevice::setOwner(MediaOwner owner) {
 }
 bool BlockDevice::service(uint32_t now, bool idle) {
     if (!idle || !dirty_ || owner_ != MediaOwner::Local) return false;
-    if (int32_t(now - dirtyAt_) < int32_t(PulseMs) || int32_t(now - writtenAt_) < int32_t(QuietMs)) return false;
+    const bool fat = cached_ + 4096 > fatBegin_ && cached_ < fatEnd_; // The block holds part of a FAT copy.
+    const uint32_t pulse = fat ? FatPulseMs : PulseMs;
+    if (int32_t(now - dirtyAt_) < int32_t(pulse) || int32_t(now - writtenAt_) < int32_t(QuietMs)) return false;
     if (flush()) return true;
     dirtyAt_ = now; // A failing NOR: the next pulse in PulseMs, not every pass (the next sync reports it).
     return false;
