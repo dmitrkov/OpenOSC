@@ -432,6 +432,8 @@
         "msg_bad_settings_archived_backup_copy_restored": "Пошкоджені налаштування архівовано; відновлено резервну копію",
         "msg_bad_settings_archived_defaults_written": "Пошкоджені налаштування архівовано; записано типові значення",
         "msg_settings_restored_from_a_backup_copy": "Налаштування відновлено з резервної копії",
+        "msg_lost_openosc_folder_restored": "Втрачену теку /openosc відновлено",
+        "msg_disk_damaged_run_fat_check_in_recovery": "Диск пошкоджено; запустіть перевірку FAT у Recovery",
         "msg_high_unavailable_normal_active": "High недоступний; діє Normal",
         "msg_input_overflow_press_again": "Переповнення вводу; натисніть ще раз",
         "msg_cannot_switch_measurement_hardware": "Не вдалося перемкнути вимірювальний тракт",

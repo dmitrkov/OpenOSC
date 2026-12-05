@@ -8,6 +8,7 @@
 #include "openosc/application/controller.hpp"
 #include "openosc/application/boot_guard.hpp"
 #include "openosc/application/boot_timing.hpp"
+#include "openosc/application/disk_check.hpp"
 #include "openosc/update/crc32.hpp"
 #include "openosc/update/layout.hpp"
 #include <new>
@@ -49,7 +50,10 @@ int main() {
     BootTiming::mark(BootTiming::Nor);
     const bool diskReady = norReady && disk.initialize();
     BootTiming::mark(BootTiming::Disk);
-    if (diskReady) {
+    const auto diskCheck = diskReady ? DiskCheck::run(disk) : DiskCheck::Result::Unchecked;
+    BootTiming::mark(BootTiming::Check);
+    Watchdog::progress();
+    if (diskReady && diskCheck != DiskCheck::Result::Damaged) {
         fs.mountPrepared(storage::DirectorySet::Application, [] { BootTiming::mark(BootTiming::Fat); });
     }
     boot_diagnostics.flashStatus = fs.result();
@@ -86,5 +90,6 @@ int main() {
     data.meter().startupJunction(startupTemperature);
     ApplicationController controller(display, nor, fs, preferences, themes, screenshots, data, battery, mcuTemperature);
     controller.bootGuard(guard, start);
+    controller.diskCheck(diskCheck);
     controller.run();
 }

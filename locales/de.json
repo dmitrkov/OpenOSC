@@ -823,6 +823,8 @@
     "msg_bad_settings_archived_backup_copy_restored": "Fehlerhafte Einstellungen archiviert; Sicherungskopie wiederhergestellt",
     "msg_bad_settings_archived_defaults_written": "Fehlerhafte Einstellungen archiviert; Standardwerte geschrieben",
     "msg_settings_restored_from_a_backup_copy": "Einstellungen aus Sicherungskopie wiederhergestellt",
+    "msg_lost_openosc_folder_restored": "Verlorener Ordner /openosc wiederhergestellt",
+    "msg_disk_damaged_run_fat_check_in_recovery": "Datenträger beschädigt; FAT-Prüfung in Recovery ausführen",
     "msg_high_unavailable_normal_active": "High nicht verfügbar; Normal aktiv",
     "msg_input_overflow_press_again": "Eingabeüberlauf; erneut drücken",
     "msg_cannot_switch_measurement_hardware": "Messhardware kann nicht umgeschaltet werden",

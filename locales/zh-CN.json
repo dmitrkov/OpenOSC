@@ -279,6 +279,8 @@
         "msg_bad_settings_archived_backup_copy_restored": "设置无效已归档；已恢复备份",
         "msg_bad_settings_archived_defaults_written": "设置无效已归档；已写入默认值",
         "msg_settings_restored_from_a_backup_copy": "已从备份恢复设置",
+        "msg_lost_openosc_folder_restored": "已恢复 /openosc 目录",
+        "msg_disk_damaged_run_fat_check_in_recovery": "磁盘损坏；请在 Recovery 中运行 FAT 检查",
         "msg_high_unavailable_normal_active": "High 不可用；Normal 生效",
         "msg_input_overflow_press_again": "输入溢出；请再按一次",
         "msg_cannot_switch_measurement_hardware": "无法切换测量硬件",
