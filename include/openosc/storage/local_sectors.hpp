@@ -12,6 +12,8 @@ public:
     bool read(uint32_t sector, uint8_t* data) override { return disk_.read(sector, 1, data, MediaOwner::Local); }
     bool write(uint32_t sector, const uint8_t* data) override { return disk_.write(sector, 1, data, MediaOwner::Local); }
     bool sync() override { return disk_.sync(); }
+    bool bootLocked() const override { return disk_.journaled(); }
+    const char* error() const override { return disk_.error(); }
 private:
     BlockDevice& disk_;
 };

@@ -1,4 +1,5 @@
 #include "openosc/storage/fat/checker.hpp"
+#include "openosc/storage/layout.hpp"
 #include <cstring>
 
 namespace openosc::fat {
@@ -14,12 +15,13 @@ bool Checker::directorySector(uint32_t sector, unsigned entries, bool root, unsi
         bool erased = true;
         for (uint8_t value : entry) if (value != 0xff) erased = false;
         if (erased) {
-            if (!repair) ++report_.erasedEntries;
+            if (!repair) { ++report_.erasedEntries; freeRootEntries_ += root; }
             else { std::memset(buffer_ + i * 32, 0, 32); buffer_[i * 32] = 0xe5; changed = true; }
             continue;
         }
         if (!entry[0]) ended = true;
-        if (ended || entry[0] == 0xe5 || entry[11] == 0x0f) continue;
+        if (ended || entry[0] == 0xe5) { if (!repair) freeRootEntries_ += root; continue; }
+        if (entry[11] == 0x0f) continue;
         const uint8_t attr = entry[11];
         const uint32_t cluster = Volume::u16(entry + 26)
             | (g.bits == 32 ? uint32_t(Volume::u16(entry + 20)) << 16 : 0);
@@ -46,6 +48,8 @@ bool Checker::directorySector(uint32_t sector, unsigned entries, bool root, unsi
             }
             if (dot) continue;
             if (!g.validCluster(cluster)) { if (!repair) ++report_.chainErrors; continue; }
+            uint8_t name[11];
+            if (root && shortName(storage::Layout::Root, name) && !std::memcmp(entry, name, 11)) hasRoot_ = true;
             if (changed && !volume_.write(sector, buffer_)) return false;
             changed = false;
             if (!directory(cluster, false, depth + 1, repair) || !volume_.read(sector, buffer_)) return false;

@@ -12,7 +12,8 @@ bool Volume::read(uint32_t sector, uint8_t* data) {
 bool Volume::write(uint32_t sector, const uint8_t* data) {
     if (sector < geometry_.start || sector - geometry_.start >= geometry_.sectors)
         return fail("WRITE OUTSIDE FAT VOLUME REJECTED");
-    if (!disk_.write(sector, data) || !disk_.sync() || !disk_.read(sector, verify_)
+    if (!disk_.write(sector, data)) return fail(disk_.error() ? disk_.error() : "FAT WRITE FAILED");
+    if (!disk_.sync() || !disk_.read(sector, verify_)
         || std::memcmp(data, verify_, disk_.sectorSize())) return fail("FAT WRITE VERIFY FAILED");
     return true;
 }
