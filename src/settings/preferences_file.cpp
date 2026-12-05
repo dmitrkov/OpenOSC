@@ -32,6 +32,15 @@ bool PreferencesFile::load() {
     if (f_stat(Path, &info) == FR_OK) { // Present but invalid: kept aside, never overwritten.
         if (!JsonFiles::archiveBad(Path)) { error_ = TextId::MsgCannotPreserveInvalidSettings; return false; }
         repaired_ = true;
+    } else {
+        // Gone between JsonFiles::write's renames: its verified .tmp is the newest copy (fork #18), and
+        // the save below finishes that write.
+        char staged[JsonFiles::PathBytes];
+        if (JsonFiles::temporaryPath(Path, staged, sizeof staged) && readValid(staged, candidate, storageError, found)) {
+            take();
+            return save(values_);
+        }
+        if (storageError) { error_ = TextId::MsgCannotReadSettingsJson; return false; }
     }
     // settings.json's previous, then SETCOPY and its previous, then the builds 9-12 copy and its previous.
     // A missing or invalid primary is repaired by the save below (with SETCOPY): the one start-up write.

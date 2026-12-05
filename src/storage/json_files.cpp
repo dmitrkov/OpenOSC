@@ -40,6 +40,11 @@ bool JsonFiles::previousPath(const char* path, char* output, size_t size) {
     const int length = std::snprintf(output, size, "%.*s.previous%s", int(dot - path), path, dot);
     return length > 0 && size_t(length) < size;
 }
+bool JsonFiles::temporaryPath(const char* path, char* output, size_t size) {
+    if (!path || !output) return false;
+    const int length = std::snprintf(output, size, "%s.tmp", path);
+    return length > 0 && size_t(length) < size;
+}
 namespace {
 bool matches(const char* path, const char* text, size_t bytes) {
     FIL file{};
@@ -63,8 +68,7 @@ bool JsonFiles::write(const char* path, const char* text, size_t bytes) {
     if (exists != FR_OK && exists != FR_NO_FILE) return false;
     if (exists == FR_OK && matches(path, text, bytes)) return true; // No rename or erase for identical data.
     char temporary[PathBytes], previous[PathBytes];
-    std::snprintf(temporary, sizeof temporary, "%s.tmp", path);
-    if (!previousPath(path, previous, sizeof previous)) return false;
+    if (!temporaryPath(path, temporary, sizeof temporary) || !previousPath(path, previous, sizeof previous)) return false;
     // The verified temporary copy; `full`: the volume had no room for it. A failure deletes it.
     const auto stage = [&](bool& full) {
         full = false;

@@ -24,7 +24,19 @@ public:
             size_t bytes = 0;
             const auto read = JsonFiles::read(paths[i], json, capacity, bytes);
             if (read == JsonFiles::ReadResult::StorageError) return Load::StorageError;
-            if (read == JsonFiles::ReadResult::Missing) continue;
+            if (read == JsonFiles::ReadResult::Missing) {
+                // The file gone between write()'s renames: its verified .tmp is the newest copy (fork #18).
+                // Not archived when invalid: the next write replaces it.
+                char temporary[JsonFiles::PathBytes];
+                if (i || !JsonFiles::temporaryPath(path, temporary, sizeof temporary)) continue;
+                const auto staged = JsonFiles::read(temporary, json, capacity, bytes);
+                if (staged == JsonFiles::ReadResult::StorageError) return Load::StorageError;
+                if (staged != JsonFiles::ReadResult::Complete) continue;
+                const auto verdict = judge(parse(json, bytes));
+                if (verdict == Verdict::StorageError) return Load::StorageError;
+                if (verdict == Verdict::Valid) valid = 0;
+                continue;
+            }
             const auto verdict = read == JsonFiles::ReadResult::Complete ? judge(parse(json, bytes)) : Verdict::Invalid;
             if (verdict == Verdict::StorageError) return Load::StorageError;
             if (verdict == Verdict::Valid) valid = i; else invalid[i] = true;

@@ -12,5 +12,8 @@ public:
     static constexpr size_t PathBytes = 112; // Any path these functions derive (.tmp, .previous, .bad.NNNN).
     // "dir/name.previous.ext" for "dir/name.ext"; false if it does not fit or `path` has no extension.
     static bool previousPath(const char* path, char* output, size_t size);
+    // "dir/name.ext.tmp": write()'s verified copy before its renames; after a cut between them, with
+    // `path` gone, the newest copy (fork #18).
+    static bool temporaryPath(const char* path, char* output, size_t size);
 };
 }
