@@ -78,7 +78,8 @@ bool Checker::check() {
     }
     if (!traverse() || !orphans()) return false;
     report_.mirrorRestorable = restorable;
-    // Only where a root sector is the erase block: the factory boot rewrites the label's block whole.
+    // Only where a root sector is the erase block (OpenOSC's protected format: 4 KiB): the factory boot
+    // rewrites the label's block whole. Volumes with smaller sectors keep /openosc where it is.
     report_.rootBesideLabel = hasLabel_ && rootEntrySector_ && rootEntrySector_ == labelSector_
         && g.sectorBytes == volume_.eraseBlockSize();
     if (!volume_.read(g.start, buffer_)) return false;

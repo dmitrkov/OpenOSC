@@ -27,7 +27,8 @@ struct Report {
     uint32_t fixes() const { return erasedEntries + directorySizes + lostClusters + dirty + label + info; }
 };
 // What healRoot() did: nothing to do, /openosc linked back, its entry moved out of the label's sector,
-// or nothing written because the volume needs an explicit check (blocked, or no single lost /openosc).
+// or nothing written because /openosc is lost and needs an explicit check (on a blocked volume, or
+// with no single lost tree that is it).
 enum class RootHeal : uint8_t { None, Restored, Moved, Damaged };
 class Observer {
 public:
@@ -50,8 +51,10 @@ public:
     bool repair(uint32_t expectedFingerprint);
     // At every start, before anything creates /openosc: links a lost /openosc back (restoresOpenosc), or
     // moves its entry out of the label's root sector (rootBesideLabel), always into a sector the factory
-    // boot does not rewrite. Writes nothing when the volume is blocked or rootMissing remains (Damaged).
-    // A cut between its two writes leaves either entry or none, never both: the next start finishes it.
+    // boot does not rewrite (where none is free, a lost /openosc goes anywhere, a present one stays).
+    // Writes nothing on a blocked volume; Damaged only when /openosc is in question there or no single
+    // lost tree is it. A cut between its two writes leaves either entry or none, never both: the next
+    // start finishes it. False with a result other than None: the writes may have begun.
     bool healRoot(RootHeal& result);
     // Host FAT drivers leave the dirty flag after a session ended without unmount, and the factory boot
     // renames the volume in the root entry only (f_setlabel), so BPB and root labels disagree. Repairs
@@ -86,7 +89,7 @@ private:
     bool place(const uint8_t* entry);
     bool folderEntry(uint32_t cluster, uint8_t* entry);
     bool openoscEntry(uint32_t cluster, uint8_t* entry);
-    bool linkOutsideLabel(const uint8_t* entry, bool move);
+    bool linkOutsideLabel(const uint8_t* entry, bool move, bool& outside);
     bool metadata();
     static bool erasedTail(const uint8_t* target, const uint8_t* source, uint32_t bytes);
     bool reserved();

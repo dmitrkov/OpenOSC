@@ -74,8 +74,11 @@ bool RecoveryController::openVolume(const char* branch) {
         Watchdog::expect(LongOperationMs);
         // The host has released the disk. Check the current FAT before permitting a local write: first
         // /openosc linked back or moved out of the label's sector, as the application does at start.
-        fat::RootHeal healed;
-        if (!fatCheck_.healRoot(healed)) { message("FAT REPAIR FAILED", fatCheck_.error()); return false; }
+        fat::RootHeal healed = fat::RootHeal::None;
+        if (!fatCheck_.healRoot(healed)) {
+            message(healed == fat::RootHeal::None ? "FAT CHECK FAILED" : "FAT REPAIR FAILED", fatCheck_.error());
+            return false;
+        }
         if (!fatCheck_.reconcile()) { message("FAT REPAIR FAILED", fatCheck_.error()); return false; }
         if (fatCheck_.error()) { message("FAT CHECK FAILED", fatCheck_.error()); return false; }
     }
