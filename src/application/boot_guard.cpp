@@ -45,12 +45,11 @@ bool BootGuard::read(const char *path, const char *previous, State &state) {
     default: state = State::Pending; return true;
     }
 }
+// The older pair in SETTINGS is left as it is: no erase there, and an older build started again finds
+// the state it last wrote.
 bool BootGuard::write(const char *text) {
-    if (!fs_.mounted() || storage::ensureDirectory(storage::Layout::Boot) != FR_OK ||
-        !JsonFiles::write(storage::Layout::BootGuardFile, text, std::strlen(text))) return false;
-    f_unlink(storage::Layout::BootGuardOld); // An older build's pair: BOOT's answers from now on.
-    f_unlink(storage::Layout::BootGuardOldPrevious);
-    return true;
+    return fs_.mounted() && storage::ensureDirectory(storage::Layout::Boot) == FR_OK &&
+           JsonFiles::write(storage::Layout::BootGuardFile, text, std::strlen(text));
 }
 bool BootGuard::arm() { return write(Starting); }
 bool BootGuard::confirm() { return write(Confirmed); }

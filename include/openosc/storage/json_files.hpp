@@ -15,5 +15,7 @@ public:
     // "dir/name.ext.tmp": write()'s verified copy before its renames; after a cut between them, with
     // `path` gone, the newest copy (fork #18).
     static bool temporaryPath(const char* path, char* output, size_t size);
+    // write()'s last rename for a `path` that is gone: its verified .tmp takes the name. True if renamed.
+    static bool finish(const char* path);
 };
 }

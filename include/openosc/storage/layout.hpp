@@ -39,7 +39,7 @@ struct Layout {
     static constexpr const char *Boot = "/openosc/BOOT";
     static constexpr const char *BootGuardFile = "/openosc/BOOT/boot.json";
     static constexpr const char *BootGuardPrevious = "/openosc/BOOT/boot.previous.json";
-    // Where builds before it kept the guard: read while BOOT has none, deleted by the first write there.
+    // Where builds before it kept the guard: read while BOOT has none; never written or deleted here.
     static constexpr const char *BootGuardOld = "/openosc/SETTINGS/boot.json";
     static constexpr const char *BootGuardOldPrevious = "/openosc/SETTINGS/boot.previous.json";
     static constexpr const char *ThemeFile = "/openosc/UI/theme.json";

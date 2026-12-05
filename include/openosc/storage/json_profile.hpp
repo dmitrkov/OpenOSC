@@ -25,7 +25,8 @@ public:
             const auto read = JsonFiles::read(paths[i], json, capacity, bytes);
             if (read == JsonFiles::ReadResult::StorageError) return Load::StorageError;
             if (read == JsonFiles::ReadResult::Missing) {
-                // The file gone between write()'s renames: its verified .tmp is the newest copy (fork #18).
+                // The file gone between write()'s renames: its verified .tmp is the newest copy (fork #18),
+                // given its name now (the rename write() did not finish), so no later write can truncate it.
                 // Not archived when invalid: the next write replaces it.
                 char temporary[JsonFiles::PathBytes];
                 if (i || !JsonFiles::temporaryPath(path, temporary, sizeof temporary)) continue;
@@ -34,7 +35,7 @@ public:
                 if (staged != JsonFiles::ReadResult::Complete) continue;
                 const auto verdict = judge(parse(json, bytes));
                 if (verdict == Verdict::StorageError) return Load::StorageError;
-                if (verdict == Verdict::Valid) valid = 0;
+                if (verdict == Verdict::Valid) { valid = 0; JsonFiles::finish(path); }
                 continue;
             }
             const auto verdict = read == JsonFiles::ReadResult::Complete ? judge(parse(json, bytes)) : Verdict::Invalid;

@@ -29,19 +29,21 @@ bool PreferencesFile::load() {
     if (readValid(Path, candidate, storageError, found)) { take(); return true; }
     if (storageError) { error_ = TextId::MsgCannotReadSettingsJson; return false; }
     FILINFO info{};
-    if (f_stat(Path, &info) == FR_OK) { // Present but invalid: kept aside, never overwritten.
+    const FRESULT present = f_stat(Path, &info);
+    if (present == FR_OK) { // Present but invalid: kept aside, never overwritten.
         if (!JsonFiles::archiveBad(Path)) { error_ = TextId::MsgCannotPreserveInvalidSettings; return false; }
         repaired_ = true;
-    } else {
-        // Gone between JsonFiles::write's renames: its verified .tmp is the newest copy (fork #18), and
-        // the save below finishes that write.
+    } else if (present == FR_NO_FILE || present == FR_NO_PATH) { // FR_NO_PATH: no SETTINGS folder, as JsonFiles::read.
+        // Gone between JsonFiles::write's renames: its verified .tmp is the newest copy (fork #18). Its
+        // rename finishes that write; nothing is written again, so no cut can truncate the only copy.
         char staged[JsonFiles::PathBytes];
         if (JsonFiles::temporaryPath(Path, staged, sizeof staged) && readValid(staged, candidate, storageError, found)) {
             take();
-            return save(values_);
+            JsonFiles::finish(Path);
+            return true;
         }
         if (storageError) { error_ = TextId::MsgCannotReadSettingsJson; return false; }
-    }
+    } else { error_ = TextId::MsgCannotReadSettingsJson; return false; }
     // settings.json's previous, then SETCOPY and its previous, then the builds 9-12 copy and its previous.
     // A missing or invalid primary is repaired by the save below (with SETCOPY): the one start-up write.
     const char *const files[] = {Path, storage::Layout::SettingsCopy, storage::Layout::SettingsCopyOld};
@@ -58,6 +60,7 @@ bool PreferencesFile::load() {
 }
 bool PreferencesFile::save(const Preferences& values) {
     // Never read (fork #18): these values are not the disk's, and writing them would replace its own.
+    // Only a load (Reload settings JSON, the next start) lifts it: `values` would still be the defaults.
     if (unread_) { error_ = TextId::MsgCannotReadSettingsJson; return false; }
     error_ = TextId::Count;
     if (!fs_.mounted() || storage::ensureDirectory(storage::Layout::Settings) != FR_OK) { error_ = TextId::MsgSettingsDiskIsNotAvailable; return false; }

@@ -1,5 +1,7 @@
 #include "openosc/ui/external_fonts/external_fonts.hpp"
+#include "openosc/application/bode_csv_file.hpp"
 #include "openosc/application/boot_timing.hpp"
+#include "openosc/application/decode_csv_file.hpp"
 #include <utility>
 #include <initializer_list>
 #include <cstring>
@@ -469,15 +471,19 @@ void ApplicationController::store(uint32_t now) {
     const bool opened = state_.settingsOpen && !saveSettingsOpen_, closed = !state_.settingsOpen && saveSettingsOpen_;
     // fork #18: not only at power-off, so a reset or a flat battery keeps the session's changes. When
     // Settings closes or a minute after changes began, once nobody uses the device (`unused`: its stall,
-    // up to ~0.7 s, goes unseen) and no recording streams. Unchanged bytes are not written (JsonFiles).
+    // up to ~0.7 s, goes unseen), no remote session or upload runs and no recording or CSV file streams.
+    // A DMM log or session may run for hours: the save goes on beside it (it syncs every minute itself).
+    // Unchanged bytes are not written (JsonFiles).
     const bool waiting = (saves_.settingsPending() || saves_.themePending()) && uiReady_ && !shutdownSequence_.active();
     if (!waiting) changesSince_ = 0;
     else if (!changesSince_ || closed) changesSince_ = (closed ? now - 60000 : now) | 1; // Closing makes it due.
-    if (waiting && unused && fs_.mounted() && !data_.scopeRecording() && int32_t(now - changesSince_) >= 60000) {
+    if (waiting && unused && fs_.mounted() && !remote_ && !upload_.open() && !data_.scopeRecording() &&
+        !decodeCsvFile().busy() && !bodeCsvFile().busy() && int32_t(now - changesSince_) >= 60000) {
         SettingsStore files(*this);
-        saves_.flushSettings(files);
-        saves_.flushTheme(files);
-        changesSince_ = 0; // A failed save: tried again a minute on.
+        const bool theme = saves_.flushTheme(files); // First, as ShutdownSequence: a saved plot can change prefs_.theme.
+        const bool settings = saves_.flushSettings(files);
+        // A failed save (a full or unreadable volume): again ten minutes on, not an erase every minute.
+        changesSince_ = theme && settings ? 0 : (now + 540000) | 1;
     }
     saveSettingsOpen_ = state_.settingsOpen;
     if (!pending) { saveProblem_ = saveWarned_ = nullptr; saveCheckedAt_ = now - 60000; saveWarnedAt_ = now - 600000; }

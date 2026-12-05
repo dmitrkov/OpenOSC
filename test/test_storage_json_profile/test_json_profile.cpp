@@ -32,6 +32,9 @@ void test_the_newest_verified_copy_wins_when_the_file_is_gone() {
     bool archived = false;
     TEST_ASSERT_EQUAL(int(JsonProfile::Load::Current), int(JsonProfile::load(Path, Previous, json, sizeof json, archived, parse)));
     TEST_ASSERT_EQUAL_STRING("{\"new\":2}", read.c_str());
+    // The rename the cut write did not do, done: no later write can truncate the only copy.
+    TEST_ASSERT_EQUAL(FR_OK, f_stat(Path, nullptr));
+    TEST_ASSERT_EQUAL(FR_NO_FILE, f_stat(Temporary, nullptr));
 }
 
 // The file itself present: a .tmp beside it (cut before the renames) is not taken over it.
