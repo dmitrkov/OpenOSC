@@ -508,6 +508,87 @@ void test_an_erased_entry_inside_a_lost_folder_is_fixed_with_it() {
     assertClean(disk);
 }
 
+namespace {
+// A cut between FatFs's writes and the next f_sync: the chain grew, the entry kept an older size.
+void shrinkSize(test::RamDisk& disk, const char (&name)[12], uint32_t size) {
+    Volume::put32(rootEntry(disk, name) + 28, size);
+}
+uint32_t freeClusters(test::RamDisk& disk) { return checked(disk)->report().freeClusters; }
+} // namespace
+
+// fork #19: a capture cut before its sync keeps all it wrote; the chain decides its length.
+void test_a_temporary_file_longer_than_its_size_keeps_its_chain() {
+    test::RamDisk disk;
+    install(disk);
+    const auto data = pattern(3 * 4096, 7);
+    TEST_ASSERT_TRUE(test::mount(disk));
+    TEST_ASSERT_TRUE(test::writeFile("/CAP00001.TMP", data.data(), UINT(data.size())));
+    TEST_ASSERT_TRUE(test::unmount());
+    shrinkSize(disk, "CAP00001TMP", 4096);
+    const auto r = checked(disk)->report();
+    TEST_ASSERT_FALSE(r.blocked());
+    TEST_ASSERT_EQUAL(1, r.longChains);
+    TEST_ASSERT_TRUE(repaired(disk));
+    TEST_ASSERT_TRUE(test::mount(disk));
+    assertFile("/CAP00001.TMP", data.data(), data.size());
+    TEST_ASSERT_TRUE(test::unmount());
+    assertClean(disk);
+}
+
+// Any other file: what lies past its size was never committed; the chain is cut there.
+void test_a_file_longer_than_its_size_is_cut_to_it() {
+    test::RamDisk disk;
+    install(disk);
+    const auto data = pattern(3 * 4096, 8);
+    TEST_ASSERT_TRUE(test::mount(disk));
+    TEST_ASSERT_TRUE(test::writeFile("/A.BIN", data.data(), UINT(data.size())));
+    TEST_ASSERT_TRUE(test::unmount());
+    shrinkSize(disk, "A       BIN", 100);
+    const uint32_t before = freeClusters(disk);
+    TEST_ASSERT_FALSE(checked(disk)->report().blocked());
+    TEST_ASSERT_TRUE(repaired(disk));
+    TEST_ASSERT_TRUE(test::mount(disk));
+    assertFile("/A.BIN", data.data(), 100);
+    TEST_ASSERT_TRUE(test::unmount());
+    TEST_ASSERT_EQUAL(before + 2, freeClusters(disk));
+    assertClean(disk);
+}
+
+// Size 0 with a chain: an empty file keeps no cluster; a temporary one keeps them all.
+void test_an_empty_size_with_a_chain() {
+    test::RamDisk disk;
+    install(disk);
+    const auto data = pattern(2 * 4096, 9);
+    TEST_ASSERT_TRUE(test::mount(disk));
+    TEST_ASSERT_TRUE(test::writeFile("/B.BIN", data.data(), UINT(data.size())));
+    TEST_ASSERT_TRUE(test::writeFile("/SCR00001.TMP", data.data(), UINT(data.size())));
+    TEST_ASSERT_TRUE(test::unmount());
+    shrinkSize(disk, "B       BIN", 0);
+    shrinkSize(disk, "SCR00001TMP", 0);
+    const uint32_t before = freeClusters(disk);
+    TEST_ASSERT_TRUE(repaired(disk));
+    TEST_ASSERT_TRUE(test::mount(disk));
+    FILINFO info;
+    TEST_ASSERT_EQUAL(FR_OK, f_stat("/B.BIN", &info));
+    TEST_ASSERT_EQUAL(0, info.fsize);
+    assertFile("/SCR00001.TMP", data.data(), data.size());
+    TEST_ASSERT_TRUE(test::unmount());
+    TEST_ASSERT_EQUAL(before + 2, freeClusters(disk));
+    assertClean(disk);
+}
+
+// Shorter than its size: data the entry promises is missing. That stays damage.
+void test_a_chain_shorter_than_its_size_is_ambiguous() {
+    test::RamDisk disk;
+    install(disk);
+    const auto data = pattern(4096, 10);
+    TEST_ASSERT_TRUE(test::mount(disk));
+    TEST_ASSERT_TRUE(test::writeFile("/C.BIN", data.data(), UINT(data.size())));
+    TEST_ASSERT_TRUE(test::unmount());
+    shrinkSize(disk, "C       BIN", 3 * 4096);
+    TEST_ASSERT_TRUE(checked(disk)->report().blocked());
+}
+
 // A write the disk refuses reports the disk's reason (the journal's), not a failed verify.
 void test_a_refused_write_reports_the_disk_reason() {
     test::RamDisk disk;
@@ -544,5 +625,9 @@ int main(int, char**) {
     RUN_TEST(test_two_lost_folders_come_back_under_two_names);
     RUN_TEST(test_a_lost_openosc_like_folder_beside_a_live_one_is_found);
     RUN_TEST(test_an_erased_entry_inside_a_lost_folder_is_fixed_with_it);
+    RUN_TEST(test_a_temporary_file_longer_than_its_size_keeps_its_chain);
+    RUN_TEST(test_a_file_longer_than_its_size_is_cut_to_it);
+    RUN_TEST(test_an_empty_size_with_a_chain);
+    RUN_TEST(test_a_chain_shorter_than_its_size_is_ambiguous);
     return UNITY_END();
 }

@@ -1,5 +1,6 @@
 #include "openosc/storage/fat/checker.hpp"
 #include "openosc/storage/layout.hpp"
+#include <algorithm>
 #include <cstring>
 
 namespace openosc::fat {
@@ -57,15 +58,41 @@ bool Checker::directorySector(uint32_t sector, unsigned entries, bool root, unsi
             if (changed && !volume_.write(sector, buffer_)) return false;
             changed = false;
             if (!directory(cluster, false, depth + 1, repair) || !volume_.read(sector, buffer_)) return false;
-        } else if (!repair) {
-            ++report_.files;
-            uint32_t count;
-            if (!claim(cluster, count)) return false;
+        } else {
+            // A chain longer than the size: a cut before FatFs's f_sync wrote the size. A temporary file
+            // (a capture, screenshot or CSV on its way) keeps all it wrote; any other is cut back to its
+            // size, as nothing past it was ever committed. Shorter than the size: data is missing.
             const uint32_t expected = (uint64_t(size) + g.clusterBytes() - 1) / g.clusterBytes();
-            if (count != expected) ++report_.chainErrors;
+            uint32_t count;
+            if (!repair) {
+                ++report_.files;
+                if (!claim(cluster, count)) return false;
+                if (count > expected) ++report_.longChains;
+                else if (count < expected) ++report_.chainErrors;
+            } else if (!chainClusters(cluster, count)) {
+                return false;
+            } else if (count > expected) {
+                uint8_t* fixed = buffer_ + i * 32;
+                const uint64_t chainBytes = uint64_t(count) * g.clusterBytes();
+                if (!std::memcmp(entry + 8, "TMP", 3)) Volume::put32(fixed + 28, uint32_t(std::min<uint64_t>(chainBytes, 0xffffffffu)));
+                else if (!expected) { std::memset(fixed + 20, 0, 2); std::memset(fixed + 26, 0, 2); } // No cluster.
+                else if (!endChain(cluster, expected)) return false;
+                changed = true;
+            }
         }
     }
     return !changed || volume_.write(sector, buffer_);
+}
+// The chain from `cluster` ends after `keep` clusters (in every FAT copy the volume keeps); the rest is
+// left unreachable for repairAllocation().
+bool Checker::endChain(uint32_t cluster, uint32_t keep) {
+    const auto& g = volume_.geometry();
+    for (uint32_t i = 1; i < keep; ++i) if (!volume_.entry(cluster, cluster)) return false;
+    for (unsigned copy = 0; copy < g.copies; ++copy) {
+        if (!g.mirrored && copy != g.activeFat) continue;
+        if (!volume_.setEntry(copy, cluster, 0x0fffffff)) return false;
+    }
+    return volume_.flush();
 }
 bool Checker::directory(uint32_t cluster, bool root, unsigned depth, bool repair) {
     const auto& g = volume_.geometry();
