@@ -37,6 +37,8 @@ public:
     const Network *network(unsigned index) const { return index < networkCount_ ? networks_ + index : nullptr; }
     unsigned networkCount() const { return networkCount_; }
     bool scanning() const { return loadingNetworks_ || (status_.flags & Flag::Scanning); }
+    // Station refused for want of a saved network since the companion woke, and not in Station since (fork #6).
+    bool noNetwork() const { return noNetwork_; }
     uint32_t time(uint32_t now) const;
     unsigned revision() const { return revision_; }
     // The notice in the language in force when it is read (a language change applies to it); null: none.
@@ -115,7 +117,7 @@ private:
     Statistics statistics_;
     bool pulsing_ = false, wakePending_ = false, waitingForCapture_ = false;
     bool busBlocked_ = false, transferActive_ = false;
-    bool loadingNetworks_ = false, queuedCommand_ = false, reject_ = false, touched_ = false;
+    bool loadingNetworks_ = false, queuedCommand_ = false, reject_ = false, touched_ = false, noNetwork_ = false;
 };
 Link &link();
 }

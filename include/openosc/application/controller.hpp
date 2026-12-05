@@ -158,6 +158,12 @@ private:
     void openCompanion();
     void companionKeys(uint32_t keys, uint32_t now);
     void serviceCompanion(uint32_t now, scpi::Engine &engine);
+    bool companionPower(uint32_t now); // Wake the companion or put it to sleep; refused: its notice shown.
+    // The quick Wi-Fi keys (fork #6) on a panel's rows, as refreshSoftKeys last showed them (quickWifi_).
+    void quickWifiKeys(ui::SoftKeys &keys);
+    bool quickWifi(uint32_t keys, uint32_t now);
+    bool quickWifi_ = false;
+    unsigned quickWifiRevision_ = 0;
 #endif
     ui::CalibrationDraft calibrationDraft_;
     char gainQuestion_[64]{}; // The gain confirmation's title (Confirmation keeps a pointer).

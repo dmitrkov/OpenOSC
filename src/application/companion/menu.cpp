@@ -4,6 +4,8 @@
 #include "openosc/companion/wifi_power.hpp"
 #if defined(__arm__)
 #include "openosc/application/controller.hpp"
+#include "openosc/companion/quick_wifi.hpp"
+#include "openosc/ui/components/wifi_keys.hpp"
 #include "openosc/companion/file_storage.hpp"
 #include "openosc/platform/board.hpp"
 #include "openosc/usb/instrument_usb.hpp"
@@ -166,8 +168,7 @@ public:
     void optionName(unsigned row, unsigned index, char *out, size_t size) const override {
         const auto item = mainRow(row);
         if (item == Wifi) {
-            static constexpr TextId modes[] = {TextId::Off, TextId::CompanionStation, TextId::CompanionAccessPoint};
-            i18n::copy(out, size, index < std::size(WifiModes) ? modes[unsigned(WifiModes[index]) % 3] : TextId::Count);
+            i18n::copy(out, size, index < std::size(WifiModes) ? ui::wifiModeName(WifiModes[index]) : TextId::Count);
         } else if (item == TxPower && index < companion::WifiPowerCount) {
             std::snprintf(out, size, "%s dBm", companion::WifiPowerLevels[index].dbm);
         } else if (item == Idle && index < options(row)) {
@@ -245,13 +246,7 @@ void ApplicationController::companionKeys(uint32_t keys, uint32_t now) {
         bool accepted = true;
         if (menu.page == Page::Main) {
             const auto item = menu.mainRow(row);
-            if (item == Menu::Power) {
-                if (link.active() && link.status().developmentEnabled) {
-                    view_.notify(Tooltip::Unavailable, tr(TextId::MsgDevelopmentModeKeepsPowerOn), now);
-                    return;
-                }
-                accepted = link.active() ? link.stop() : link.start();
-            }
+            if (item == Menu::Power) companionPower(now); // Refused: its own notice.
             if (item == Menu::WirelessSwd) accepted = link.request(Command::PrepareSwd);
             if (item == Menu::Networks) {
                 accepted = link.request(Command::Scan);
@@ -289,6 +284,44 @@ void ApplicationController::companionKeys(uint32_t keys, uint32_t now) {
     } else if (result == Outcome::Refused) view_.notify(Tooltip::Unavailable, tr(TextId::MsgCompanionCommandUnavailable), now);
     view_.properties(menu, navigator_);
 }
+bool ApplicationController::companionPower(uint32_t now) {
+    auto &link = companion::link();
+    if (link.active() && link.status().developmentEnabled) {
+        view_.notify(Tooltip::Unavailable, tr(TextId::MsgDevelopmentModeKeepsPowerOn), now);
+        return false;
+    }
+    if (link.active() ? link.stop() : link.start()) return true;
+    view_.notify(Tooltip::Unavailable, tr(TextId::MsgCompanionCommandUnavailable), now);
+    return false;
+}
+void ApplicationController::quickWifiKeys(ui::SoftKeys &keys) {
+    using State = Link::State;
+    const auto &link = companion::link();
+    const auto state = link.state();
+    ui::wifiKeys(keys, state == State::On ? ui::WifiPower::On : state == State::Starting || state == State::Stopping ? ui::WifiPower::Busy
+                                                                                                                   : ui::WifiPower::Off,
+                 link.status().mode);
+    quickWifi_ = true;
+    quickWifiRevision_ = link.revision();
+}
+// F1 the companion's power, F2 the next Wi-Fi mode while it is awake: true when the key was theirs.
+bool ApplicationController::quickWifi(uint32_t keys, uint32_t now) {
+    if (!(keys & (Keypad::F1 | Keypad::F2))) return false;
+    refreshSoftKeys(); // The keys of the panel in front now, even one a command opened or closed.
+    if (!quickWifi_) return false;
+    auto &link = companion::link();
+    const auto state = link.state();
+    link.activity();
+    if (keys & Keypad::F1) {
+        if (state != Link::State::Starting && state != Link::State::Stopping) companionPower(now); // "...": inert.
+    } else if (state == Link::State::On) {
+        const auto mode = companion::nextMode(link.status().mode, link.noNetwork());
+        if (mode == link.status().mode) view_.notify(Tooltip::Unavailable, tr(TextId::MsgCompanionChooseFind), now); // AP, no network.
+        else if (!link.set(Command::Mode, uint8_t(mode))) view_.notify(Tooltip::Unavailable, tr(TextId::MsgCompanionCommandUnavailable), now);
+    }
+    refreshSoftKeys();
+    return true;
+}
 void ApplicationController::serviceCompanion(uint32_t now, scpi::Engine &engine) {
     auto &link = companion::link();
     if (panel_ != Panel::Companion && !link.needsService(now)) return;
@@ -314,6 +347,7 @@ void ApplicationController::serviceCompanion(uint32_t now, scpi::Engine &engine)
         menu.rendered = link.revision();
         view_.properties(menu, navigator_);
     }
+    if (quickWifi_ && quickWifiRevision_ != link.revision()) refreshSoftKeys(); // Awake, asleep, a new mode.
 }
 }
 #endif

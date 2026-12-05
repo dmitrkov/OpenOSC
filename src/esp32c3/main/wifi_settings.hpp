@@ -6,6 +6,7 @@
 
 namespace openosc::companion {
 inline constexpr char WifiPowerKey[] = "wifi_power";
+inline constexpr char WifiModeKey[] = "wifi_mode"; // The user's last Mode (GitHub #422); absent: Off.
 inline uint8_t savedWifiPower(nvs_handle_t nvs) {
     uint8_t power;
     return nvs && nvs_get_u8(nvs, WifiPowerKey, &power) == ESP_OK && wifiPowerValid(power) ? power : DefaultWifiPower;

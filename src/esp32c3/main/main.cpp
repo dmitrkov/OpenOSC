@@ -181,9 +181,13 @@ public:
                 if (frame.command == Command::Hello && (frame.size != 4 || std::memcmp(frame.data, "OSC1", 4))) continue;
                 if (!linked) {
                     if ((!initialized || developmentBoot) && frame.command != Command::Hello) continue;
+                    const bool woken = !initialized;
                     if ((!initialized && !network_.initialize()) ||
                         uart_set_pin(Uart, Transmit, Receive, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE) != ESP_OK)
                         sleep();
+                    // Woken by the instrument: the Wi-Fi mode the user chose last (GitHub #422). A link
+                    // that comes back after SWD or a release keeps the mode it has.
+                    if (woken) network_.mode(network_.restoredMode(), now);
                     linked = initialized = true;
                     sleepTimer.activity(now);
                 }
@@ -375,7 +379,7 @@ private:
     void apply(const PortalRequest &request, uint32_t now) {
         switch (request.action) {
         case PortalRequest::Action::Join: network_.join(request.ssid, request.password, now); break;
-        case PortalRequest::Action::Mode: network_.mode(Mode(request.mode), now); break;
+        case PortalRequest::Action::Mode: network_.chooseMode(Mode(request.mode), now); break;
         case PortalRequest::Action::Services:
             if (request.ble != UINT8_MAX) bluetooth_.enable(request.ble, network_.name(), network_.passkey());
             if (request.tcp != UINT8_MAX) network_.setTcp(request.tcp);
@@ -424,7 +428,7 @@ private:
                 reply_.data[0] = uint8_t(Result::NoSavedNetwork);
                 return;
             }
-            ok = r.size == 1 && network_.mode(Mode(r.data[0]), now);
+            ok = r.size == 1 && network_.chooseMode(Mode(r.data[0]), now);
             break;
         case Command::Scan: ok = r.size == 0 && network_.scan(); break;
         case Command::Network: {

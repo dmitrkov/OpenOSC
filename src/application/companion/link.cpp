@@ -81,7 +81,7 @@ bool Link::begin() {
     notice_ = TextId::MsgWakingTheCompanion;
     status_ = {};
     networkCount_ = 0;
-    loadingNetworks_ = false;
+    loadingNetworks_ = noNetwork_ = false;
     wakePending_ = true;
     ++revision_;
     return true;
@@ -213,6 +213,7 @@ void Link::accept(const Frame &frame, uint32_t now, InstrumentUsb &usb) {
     }
     if (frame.data[0] != uint8_t(Result::Ok)) {
         if (frame.command == Command::Network || frame.command == Command::Scan) loadingNetworks_ = false;
+        if (frame.data[0] == uint8_t(Result::NoSavedNetwork)) noNetwork_ = true;
         notice_ = frame.data[0] == uint8_t(Result::NoSavedNetwork)
             ? TextId::MsgCompanionChooseFind
             : TextId::MsgCompanionRefused;
@@ -257,6 +258,7 @@ void Link::accept(const Frame &frame, uint32_t now, InstrumentUsb &usb) {
             next.developmentAvailable != status_.developmentAvailable || next.developmentEnabled != status_.developmentEnabled ||
             std::strcmp(next.ssid, status_.ssid) || std::strcmp(next.apPassword, status_.apPassword)) ++revision_;
         status_ = next;
+        if (next.mode == Mode::Station) noNetwork_ = false; // A network saved, from any side (fork #6).
         if (frame.command == Command::Hello && state_ == State::Starting) {
             state_ = State::On; notice_ = TextId::Count; ++revision_;
         }

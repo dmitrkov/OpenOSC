@@ -9,6 +9,7 @@
 #include "bootloader_random.h"
 #include "network_identity.hpp"
 #include "wifi_settings.hpp"
+#include "openosc/companion/wifi_mode.hpp"
 #include "esp_log.h"
 #include "esp_netif_sntp.h"
 #include "esp_random.h"
@@ -80,6 +81,7 @@ bool Network::initialize() {
     developmentEnabled_.store(savedDevelopment(nvs_));
     loadApPassword(nvs_, apPassword_);
     wifiPower_ = savedWifiPower(nvs_);
+    if (nvs_get_u8(nvs_, WifiModeKey, &savedMode_) != ESP_OK) savedMode_ = uint8_t(Mode::Off);
     uint8_t user = 0;
     if (nvs_get_u8(nvs_, "idle", &user) == ESP_OK && idleValid(user)) idle_ = user;
     if (nvs_get_u8(nvs_, "tcp", &user) == ESP_OK) tcp_ = user == 1;
@@ -166,7 +168,19 @@ bool Network::join(const char *ssid, const char *password, uint32_t now) {
     return mode(Mode::Station, now) &&
            nvs_set_str(nvs_, "ssid", ssid_) == ESP_OK &&
            nvs_set_str(nvs_, "password", password_) == ESP_OK &&
-           nvs_commit(nvs_) == ESP_OK;
+           nvs_commit(nvs_) == ESP_OK && saveMode(Mode::Station);
+}
+Mode Network::restoredMode() const { return companion::restoredMode(savedMode_); }
+bool Network::chooseMode(Mode value, uint32_t now) {
+    const bool applied = mode(value, now);
+    // The mode the radio is in now: a failed start leaves it Off, and that is what the next wake restores.
+    return saveMode(mode_) && applied;
+}
+bool Network::saveMode(Mode value) {
+    if (uint8_t(value) == savedMode_) return true;
+    if (nvs_set_u8(nvs_, WifiModeKey, uint8_t(value)) != ESP_OK || nvs_commit(nvs_) != ESP_OK) return false;
+    savedMode_ = uint8_t(value);
+    return true;
 }
 
 bool Network::scan() {
