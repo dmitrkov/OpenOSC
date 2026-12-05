@@ -55,7 +55,10 @@ public:
     // (stopInstruments) is the instrument's own and changes nothing kept.
     bool savePreferences() override {
         a_.followGeneratorOutput(Board::milliseconds());
-        SettingsStore files(a_); return a_.saves_.flushSettings(files);
+        SettingsStore files(a_);
+        const bool saved = a_.saves_.flushSettings(files);
+        if (saved) a_.preferences_.keepCopy(); // SETCOPY here only, even after a running save (fork #18).
+        return saved;
     }
     // USB first: the unconfirmed 360 MHz guard's "stopped" (one attempt) is written without a host, while
     // the volume is still mounted (BootGuard).
