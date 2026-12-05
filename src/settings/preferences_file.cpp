@@ -7,23 +7,23 @@
 #include <cstring>
 
 namespace openosc {
-bool PreferencesFile::readValid(const char* path, Preferences& output, bool& storageError) const {
+bool PreferencesFile::readValid(const char* path, Preferences& output, bool& storageError, char* foreign) const {
     static_assert(PreferencesJson::MaxBytes + 1 <= JsonWorkspace::TextCapacity);
     JsonWorkspace::Text json; size_t bytes = 0; // Off the stack (JsonWorkspace).
     if (!json || JsonWorkspace::documentHeld()) { storageError = true; return false; } // Busy, not invalid.
     const auto read = JsonFiles::read(path, json.data(), PreferencesJson::MaxBytes + 1, bytes);
     storageError = read == JsonFiles::ReadResult::StorageError;
-    return read == JsonFiles::ReadResult::Complete && PreferencesJson::parse(json.data(), bytes, output);
+    return read == JsonFiles::ReadResult::Complete && PreferencesJson::parse(json.data(), bytes, output, foreign);
 }
 bool PreferencesFile::load() {
     // A busy workspace is unreadable now: nothing changes, nothing is archived or written.
     if (!JsonWorkspace::idle()) { error_ = TextId::MsgCannotReadSettingsJson; repaired_ = restored_ = false; return false; }
-    values_ = Preferences{}; error_ = TextId::Count; repaired_ = restored_ = false;
+    values_ = Preferences{}; error_ = TextId::Count; repaired_ = restored_ = false; foreign_[0] = 0;
     if (!fs_.mounted()) { error_ = TextId::MsgSettingsDiskIsNotAvailable; return false; }
     bool storageError = false;
     Preferences candidate;
     // A valid primary: read only, nothing written (SETCOPY is written by save(), the shutdown's).
-    if (readValid(Path, candidate, storageError)) { values_ = candidate; return true; }
+    if (readValid(Path, candidate, storageError, foreign_)) { values_ = candidate; return true; }
     if (storageError) { error_ = TextId::MsgCannotReadSettingsJson; return false; }
     FILINFO info{};
     if (f_stat(Path, &info) == FR_OK) { // Present but invalid: kept aside, never overwritten.
@@ -37,7 +37,7 @@ bool PreferencesFile::load() {
     for (unsigned i = 1; i < 6; ++i) {
         const char *const path = !(i & 1) ? files[i / 2] : JsonFiles::previousPath(files[i / 2], previous, sizeof previous) ? previous : nullptr;
         if (!path) continue;
-        if (readValid(path, candidate, storageError)) { values_ = candidate; restored_ = true; break; }
+        if (readValid(path, candidate, storageError, foreign_)) { values_ = candidate; restored_ = true; break; }
         if (storageError) { error_ = TextId::MsgCannotReadSettingsJson; return false; }
     }
     return save(values_);
@@ -45,9 +45,10 @@ bool PreferencesFile::load() {
 bool PreferencesFile::save(const Preferences& values) {
     error_ = TextId::Count;
     if (!fs_.mounted() || storage::ensureDirectory(storage::Layout::Settings) != FR_OK) { error_ = TextId::MsgSettingsDiskIsNotAvailable; return false; }
+    if (values.language != i18n::English) foreign_[0] = 0; // A language chosen here replaces a newer one's.
     {
         JsonWorkspace::Text json; // Off the stack (JsonWorkspace); released before backup() takes it.
-        const size_t bytes = json ? PreferencesJson::encode(values, json.data(), PreferencesJson::MaxBytes + 1) : 0;
+        const size_t bytes = json ? PreferencesJson::encode(values, json.data(), PreferencesJson::MaxBytes + 1, true, foreign_) : 0;
         if (!bytes || !JsonFiles::write(Path, json.data(), bytes)) { error_ = TextId::MsgCannotSaveSettingsJson; return false; }
     }
     values_ = values;
@@ -59,7 +60,7 @@ bool PreferencesFile::save(const Preferences& values) {
 // primary); written only when it differs. Never on an ordinary load.
 void PreferencesFile::backup() {
     JsonWorkspace::Text json;
-    const size_t bytes = json ? PreferencesJson::encode(values_, json.data(), PreferencesJson::MaxBytes + 1) : 0;
+    const size_t bytes = json ? PreferencesJson::encode(values_, json.data(), PreferencesJson::MaxBytes + 1, true, foreign_) : 0;
     if (!bytes) return;
     const auto hash = [&](size_t n) { uint64_t h = 1469598103934665603ULL; for (size_t i = 0; i < n; ++i) h = (h ^ uint8_t(json.data()[i])) * 1099511628211ULL; return h; };
     const uint64_t wanted = hash(bytes);
@@ -68,6 +69,6 @@ void PreferencesFile::backup() {
     if (read == JsonFiles::ReadResult::StorageError) return;
     if (read == JsonFiles::ReadResult::Complete && stored == bytes && hash(stored) == wanted) return;
     if (storage::ensureDirectory(storage::Layout::SettingsCopyDirectory) != FR_OK) return;
-    if (PreferencesJson::encode(values_, json.data(), PreferencesJson::MaxBytes + 1) == bytes) JsonFiles::write(storage::Layout::SettingsCopy, json.data(), bytes);
+    if (PreferencesJson::encode(values_, json.data(), PreferencesJson::MaxBytes + 1, true, foreign_) == bytes) JsonFiles::write(storage::Layout::SettingsCopy, json.data(), bytes);
 }
 }

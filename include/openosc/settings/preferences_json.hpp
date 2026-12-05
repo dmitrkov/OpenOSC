@@ -14,7 +14,12 @@ public:
     // Scope's and the DMM's Adjustment pop-ups (GitHub #395, #418): their slots take 48 string bytes.
     // The layout tests leave a fifth of the slots and StringReserve bytes free for strings.
     static constexpr size_t DocumentSlots = 343, StringBytes = 3360, StringReserve = 136;
-    static bool parse(const char* input, size_t bytes, Preferences& output);
-    static size_t encode(const Preferences& values, char* output, size_t capacity,bool pretty=true);
+    // `foreign` (ForeignLanguageBytes): display.language when it is a code this firmware does not have (a
+    // newer one's language), else empty; `encode` writes it back while the language is English, so a
+    // save here does not turn it into English for that firmware (fork #17).
+    static constexpr size_t ForeignLanguageBytes = 16;
+    static bool parse(const char* input, size_t bytes, Preferences& output, char* foreign = nullptr);
+    static size_t encode(const Preferences& values, char* output, size_t capacity, bool pretty = true,
+                         const char* foreign = nullptr);
 };
 }
