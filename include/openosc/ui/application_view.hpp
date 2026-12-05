@@ -20,6 +20,7 @@
 #include "openosc/ui/components/menu_content.hpp"
 #include "openosc/ui/components/text_fit.hpp"
 #include "openosc/ui/components/power_hold_overlay.hpp"
+#include "openosc/ui/wifi_icon.hpp"
 
 namespace openosc {
 class ApplicationView {
@@ -92,6 +93,7 @@ public:
     const ui::SoftKeys &generatorKeys(const ui::GeneratorKeys &keys) { return generator_.keys(keys); }
     void generatorActive(bool enabled);
     void usbConnected(bool connected);
+    void wifi(ui::WifiIcon icon); // The companion's Wi-Fi (GitHub #423): in USB's place, or beside it.
     void battery(const power::BatteryState &state) { battery_.update(state); }
     void batteryDisplay(uint32_t mode);
     void fps(bool visible, uint32_t value);
@@ -210,6 +212,7 @@ private:
     void refreshIndicators();
     void placeFps(bool force = false);
     void placeClock();
+    void placeWifi();
     void paintClock();
     static void drawClock(lv_event_t *event);
     int statusRight_ = -1; // The pill edge the indicators were last laid out for.
@@ -235,6 +238,9 @@ private:
     Tooltip noticeKind_ = Tooltip::Critical; // The kind of the notice on show.
     uint8_t tooltipsHidden_ = 0;
     bool usbConnected_ = false;
+    lv_obj_t *wifiIndicator_ = nullptr;
+    ui::WifiIcon wifi_ = ui::WifiIcon::Hidden;
+    bool wifiShift_ = false; // Beside USB: the counter and the trigger moved left (StatusBarLayout::shifted).
     MeasurementMode mode_ = MeasurementMode::Oscilloscope;
     MenuContrast menuContrast_ = MenuContrast::Theme;
     ui::MenuPalette menuPalette_; // menuFrame's: every row, list and text of the menu on show.

@@ -57,10 +57,17 @@ struct StatusBarLayout {
     // The pill is clipped here rather than run into the USB icon.
     static constexpr int MaximumStatus = Usb.x - Gap - StatusX;
 
+    // The Wi-Fi icon (GitHub #423), USB's size: in USB's place while USB is not shown, so nothing moves;
+    // beside USB it takes WifiShift from the counter and the trigger, which move left together. Without
+    // Wi-Fi the bar is as it was.
+    static constexpr int WifiShift = Usb.width + IconGap;
+    static constexpr int wifiX(int usbX, bool usb) { return usb ? usbX - WifiShift : usbX; }
+    static constexpr Column shifted(Column column, bool shift) { return shift ? Column{column.x - WifiShift, column.width} : column; }
+
     static constexpr Column battery(bool text) { return text ? BatteryText : BatteryIcon; }
     // Whether a pill ending at statusRight leaves the column visible.
     static constexpr bool clear(int statusRight, Column column) { return statusRight + Gap <= column.x; }
-    static constexpr bool trigger(int statusRight) { return clear(statusRight, Trigger); }
+    static constexpr bool trigger(int statusRight, bool shift = false) { return clear(statusRight, shifted(Trigger, shift)); }
 };
 namespace status_bar_checks {
 using L = StatusBarLayout;
@@ -70,6 +77,12 @@ static_assert(L::Generator.right() + L::IconGap == L::Overview.x, "GEN reaches t
 static_assert(L::Usb.right() + L::IconGap == L::Generator.x, "USB reaches GEN");
 static_assert(L::Trigger.right() + L::Gap == L::Fps.x, "The trigger reaches the counter");
 static_assert(L::StatusX + 64 + L::Gap <= L::Trigger.x, "\"SGL WAIT\" keeps the trigger");
+static_assert(L::StatusX + 52 + L::Gap <= L::shifted(L::Trigger, true).x, "Beside Wi-Fi and USB, a 52 px pill keeps the trigger");
+static_assert(L::shifted(L::Fps, true).right() + L::Gap == L::wifiX(L::Usb.x, true) &&
+              L::wifiX(L::Usb.x, true) + L::Usb.width + L::IconGap == L::Usb.x, "Counter, Wi-Fi and USB in a row");
+static_assert(L::shifted(L::Fps, true).right() + L::DenseGap == L::wifiX(L::UsbDense.x, true) &&
+              L::wifiX(L::UsbDense.x, true) + L::Usb.width <= L::UsbDense.x - L::DenseGap,
+              "Dense (clock beside a text battery): counter, Wi-Fi and USB in a row, 1 px apart at least");
 static_assert(L::MaximumStatus >= 154, "\"CAPTURE CONFIG ERROR\" must stay readable");
 static_assert(L::ClockBesideIcon.x == 296 && L::ClockBesideIcon.right() + L::ClockGap == L::BatteryIcon.x, "Glyph 296..300, 2 px before the icon");
 static_assert(L::ClockBesideIcon.x > L::Overview.right(), "Beside the icon the overview keeps its place");

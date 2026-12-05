@@ -21,6 +21,9 @@
 #include "openosc/application/scpi_backend.hpp"
 #include "openosc/application/power_hold.hpp"
 #include "openosc/usb/instrument_usb.hpp"
+#if defined(__arm__)
+#include "openosc/companion/link.hpp"
+#endif
 #ifdef OPENOSC_DIAG_MAILBOX
 #include "openosc/application/local_control.hpp"
 #endif
@@ -174,6 +177,13 @@ void ApplicationController::serviceMcuTemperature(uint32_t now) {
         upload_.service();
         if (uiReady_) {
             view_.usbConnected(usb.connected());
+#if defined(__arm__)
+            { // GitHub #423: the companion's own report, while its link is on.
+                const auto &link = companion::link();
+                view_.wifi(ui::wifiIcon(link.state() == companion::Link::State::On, link.status().mode,
+                                        link.status().flags, link.signals().wifi));
+            }
+#endif
             view_.uptime(data_.nowUs());
         }
         serviceAuto(now);
