@@ -33,7 +33,7 @@ public:
     Mode mode() const { return mode_; }
     bool mode(Mode value, uint32_t now);
     // The user's choice (instrument menu, web page, Join): applied and saved for the next wake (GitHub #422).
-    bool chooseMode(Mode value, uint32_t now) { return mode(value, now) && saveMode(value); }
+    bool chooseMode(Mode value, uint32_t now);
     Mode restoredMode() const;
     bool scan();
     bool join(const char *ssid, const char *password, uint32_t now);

@@ -170,7 +170,12 @@ bool Network::join(const char *ssid, const char *password, uint32_t now) {
            nvs_set_str(nvs_, "password", password_) == ESP_OK &&
            nvs_commit(nvs_) == ESP_OK && saveMode(Mode::Station);
 }
-Mode Network::restoredMode() const { return companion::restoredMode(savedMode_, *ssid_); }
+Mode Network::restoredMode() const { return companion::restoredMode(savedMode_); }
+bool Network::chooseMode(Mode value, uint32_t now) {
+    const bool applied = mode(value, now);
+    // The mode the radio is in now: a failed start leaves it Off, and that is what the next wake restores.
+    return saveMode(mode_) && applied;
+}
 bool Network::saveMode(Mode value) {
     if (uint8_t(value) == savedMode_) return true;
     if (nvs_set_u8(nvs_, WifiModeKey, uint8_t(value)) != ESP_OK || nvs_commit(nvs_) != ESP_OK) return false;
