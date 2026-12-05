@@ -28,6 +28,48 @@ bool Volume::flush() {
     return true;
 }
 bool Volume::finish() { return flush() && (disk_.sync() || fail("FAT SYNC FAILED")); }
+// Its 2 bytes in two erase blocks of some kept copy: a block is what one write makes whole (a volume of
+// 512-byte sectors gathers 8 of them in the block cache).
+bool Volume::splitEntry(uint32_t cluster) const {
+    const auto& g = geometry_;
+    const uint32_t erase = disk_.eraseBlockSize();
+    if (g.bits != 12 || !erase) return false;
+    for (unsigned copy = 0; copy < g.copies; ++copy) {
+        if (!g.mirrored && copy != g.activeFat) continue;
+        const uint64_t at = uint64_t(g.fatStart(copy)) * g.sectorBytes + cluster + cluster / 2;
+        if (at % erase == erase - 1u) return true;
+    }
+    return false;
+}
+bool Volume::halfMarked(uint32_t cluster, uint32_t value) const {
+    return splitEntry(cluster) && value == HalfMark && HalfMark >= geometry_.clusters + 2;
+}
+bool Volume::reserveSplitEntries(unsigned& marked) {
+    marked = 0;
+    const auto& g = geometry_;
+    // FAT16/32 entries are 2 or 4 bytes at even offsets: never split. Where HalfMark could be a real link,
+    // a cut mark could not be told from one: nothing is marked there.
+    if (g.bits != 12 || HalfMark < g.clusters + 2) return true;
+    for (uint32_t cluster = 2; cluster < g.clusters + 2; ++cluster) {
+        if (!splitEntry(cluster)) continue;
+        uint32_t value;
+        if (!entry(cluster, value)) return false;
+        if (value && !halfMarked(cluster, value)) continue; // In use, or already bad.
+        // The mark is a two-sector write too: the second sector's half first (HalfMark: 0x000 -> 0xF00
+        // changes only that sector), then the first's (0xF00 -> 0xFF7). A cut between them leaves HalfMark.
+        if (!value && (!setKept(cluster, HalfMark) || !flush())) return false;
+        if (!setKept(cluster, g.bad()) || !flush()) return false;
+        ++marked;
+    }
+    return !marked || finish();
+}
+bool Volume::setKept(uint32_t cluster, uint32_t value) {
+    for (unsigned copy = 0; copy < geometry_.copies; ++copy) {
+        if (!geometry_.mirrored && copy != geometry_.activeFat) continue;
+        if (!setEntry(copy, cluster, value)) return false;
+    }
+    return true;
+}
 bool Volume::load(uint32_t sector) {
     if (sector == cachedSector_) return true;
     if (!flush() || !read(sector, cache_)) return false;

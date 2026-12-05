@@ -18,7 +18,8 @@ public:
     // The idle pulse: a block dirty for PulseMs is written while `idle` (nobody using the device, the
     // caller's call) and writes have paused for QuietMs. Syncs flush whatever the state. True: written.
     bool service(uint32_t now, bool idle);
-    static constexpr uint32_t QuietMs = 500, PulseMs = 30000;
+    // FatPulseMs: a FAT block on a volume without the journal (FatFs's second copy waits there; fork #20).
+    static constexpr uint32_t QuietMs = 500, PulseMs = 30000, FatPulseMs = 2000;
     uint32_t sectorSize() const { return sectorSize_; }
     uint32_t sectorCount() const { return visibleBytes_ / sectorSize_; }
     uint32_t eraseBlockSize() const { return nor_.geometry().eraseSize; }
@@ -32,6 +33,7 @@ public:
 private:
     bool valid(uint32_t lba, uint32_t count, MediaOwner requester) const;
     bool writeBlock(uint32_t physical);
+    void fatRegion(uint64_t offset);
     NorFlash& nor_;
     BlockJournal journal_;
     uint32_t sectorSize_ = 512, visibleBytes_ = 0;
@@ -39,6 +41,7 @@ private:
     // Local writes: one 4 KiB erase block kept in RAM, so its sectors cost one erase, not one each.
     alignas(4) uint8_t scratch_[4096];
     uint32_t cached_ = 0, dirtyAt_ = 0, writtenAt_ = 0;
+    uint32_t fatBegin_ = 0, fatEnd_ = 0; // Bytes of the FAT copies without the journal (0, 0: none).
     bool cacheValid_ = false, dirty_ = false, failedFlush_ = false, protectedFormat_ = false, blocked_ = false;
 };
 void registerFatDevice(BlockDevice* device);

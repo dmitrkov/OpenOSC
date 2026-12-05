@@ -33,8 +33,18 @@ public:
     // it to Active. setEntry() and every raw read() and write() always use the copy they name.
     void source(FatSource source, const uint8_t* mismatch = nullptr, const uint8_t* erasedActive = nullptr, uint32_t sectors = 0);
     bool setEntry(unsigned copy, uint32_t cluster, uint32_t value);
+    bool setKept(uint32_t cluster, uint32_t value); // setEntry in every copy the volume keeps.
     bool flush();
     bool finish();
+    // FAT12 entries across a sector boundary (fork #20): FatFs updates one with two sector flushes, and a
+    // cut between them leaves half of it. Each whose cluster is free is marked bad in every copy, so FatFs
+    // never allocates it; `marked` counts them. One in use stays.
+    bool reserveSplitEntries(unsigned& marked);
+    // A split entry's mark cut between its two sector writes: HalfMark, no cluster of a FAT12 volume this
+    // size. Counted as bad, never as a lost link; the next reservation finishes it.
+    static constexpr uint32_t HalfMark = 0xf00;
+    bool splitEntry(uint32_t cluster) const;
+    bool halfMarked(uint32_t cluster, uint32_t value) const;
     const Geometry& geometry() const { return geometry_; }
     bool bootLocked() const { return disk_.bootLocked(); }
     uint32_t eraseBlockSize() const { return disk_.eraseBlockSize(); }

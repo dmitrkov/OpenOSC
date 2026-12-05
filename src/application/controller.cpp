@@ -488,13 +488,13 @@ void ApplicationController::store(uint32_t now) {
     const bool opened = state_.settingsOpen && !saveSettingsOpen_, closed = !state_.settingsOpen && saveSettingsOpen_;
     // fork #18: not only at power-off, so a reset or a flat battery keeps the session's changes. When
     // Settings closes or a minute after changes began, once nobody uses the device (`unused`: its stall,
-    // up to ~0.7 s, goes unseen), no remote session or upload runs and no recording or CSV file streams.
-    // A DMM log or session may run for hours: the save goes on beside it (it syncs every minute itself).
-    // Unchanged bytes are not written (JsonFiles).
+    // up to ~0.7 s, goes unseen), no remote session or upload runs and no recording, DMM log or session
+    // or CSV file streams (the stall would cost them a reading). Unchanged bytes are not written.
     const bool waiting = (saves_.settingsPending() || saves_.themePending()) && uiReady_ && !shutdownSequence_.active();
     if (!waiting) changesSince_ = 0;
     else if (!changesSince_ || closed) changesSince_ = (closed ? now - 60000 : now) | 1; // Closing makes it due.
     if (waiting && unused && fs_.mounted() && !remote_ && !upload_.open() && !data_.scopeRecording() &&
+        !data_.meterLogger().active() && !data_.meterSession().active() &&
         !decodeCsvFile().busy() && !bodeCsvFile().busy() && int32_t(now - changesSince_) >= 60000) {
         SettingsStore files(*this);
         const bool theme = saves_.flushTheme(files); // First, as ShutdownSequence: a saved plot can change prefs_.theme.

@@ -8,6 +8,7 @@
 namespace openosc {
 namespace {
 constexpr const char* Temporary = storage::Layout::FactoryBackupTemporary;
+constexpr const char* Old = storage::Layout::FactoryBackupOld;
 constexpr const char* Metadata = storage::Layout::FactoryBackupMetadata;
 }
 bool FactoryBackup::fail(const char* message) { error_ = message; return false; }
@@ -62,12 +63,27 @@ bool FactoryBackup::metadata() {
 }
 bool FactoryBackup::create(bool overwrite) {
     if (!fs_.mounted()) return fail("FAT VOLUME IS NOT AVAILABLE");
-    if (exists() && !overwrite) return fail("BACKUP ALREADY EXISTS");
+    // A cut between the renames below left the old backup as .old only: it gets its name back first.
+    FILINFO info{};
+    const bool restored = !exists() && f_stat(Old, &info) == FR_OK;
+    if (restored && f_rename(Old, Path) != FR_OK) return fail("CANNOT RESTORE BACKUP FILE");
+    // The user confirmed a new backup where none showed: the one restored here is what it replaces.
+    if (exists() && !overwrite && !restored) return fail("BACKUP ALREADY EXISTS");
     if (!fs_.refreshFree() || fs_.freeBytes() < layout::FactoryBytes + 8192)
         return fail("NOT ENOUGH SPACE FOR BACKUP");
     if (!copy() || !verify()) return false;
-    if (exists() && f_unlink(Path) != FR_OK) return fail("CANNOT REPLACE BACKUP FILE");
-    if (f_rename(Temporary, Path) != FR_OK) return fail("CANNOT COMMIT BACKUP FILE");
+    // The old one moves aside before the new one takes its name, and goes only after that (fork #20): a
+    // cut leaves one backup under some name, never none.
+    const bool replaced = exists();
+    if (replaced) {
+        const FRESULT stale = f_unlink(Old); // An .old a previous replacement left: the backup is in place.
+        if ((stale != FR_OK && stale != FR_NO_FILE) || f_rename(Path, Old) != FR_OK) return fail("CANNOT REPLACE BACKUP FILE");
+    }
+    if (f_rename(Temporary, Path) != FR_OK) {
+        if (replaced) f_rename(Old, Path);
+        return fail("CANNOT COMMIT BACKUP FILE");
+    }
+    if (replaced) f_unlink(Old);
     if (!metadata()) return false;
     error_ = nullptr;
     fs_.refreshFree();
