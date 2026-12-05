@@ -74,6 +74,42 @@ void test_unknown_values_read_as_english() {
     TEST_ASSERT_EQUAL_UINT8(i18n::find("es"), parse(replaced(json, key, "\"language\": \"es\"")).language);
 }
 
+// fork #17: a newer firmware's language (a code this one does not have) reads as English and is written
+// back as it was, so returning to that firmware finds it again; a language chosen here replaces it.
+void test_a_foreign_language_code_survives_a_save() {
+    const auto json = replaced(encode([] { Preferences p; p.language = i18n::find("de"); return p; }()), "\"de\"", "\"xx-YY\"");
+    Preferences prefs;
+    char foreign[PreferencesJson::ForeignLanguageBytes] = "";
+    TEST_ASSERT_TRUE(PreferencesJson::parse(json.data(), json.size(), prefs, foreign));
+    TEST_ASSERT_EQUAL_UINT8(i18n::English, prefs.language);
+    TEST_ASSERT_EQUAL_STRING("xx-YY", foreign);
+    const size_t bytes = PreferencesJson::encode(prefs, buffer, sizeof buffer, true, foreign);
+    TEST_ASSERT_TRUE(std::string(buffer, bytes).find("\"language\": \"xx-YY\"") != std::string::npos);
+    prefs.language = i18n::find("uk");
+    const size_t chosen = PreferencesJson::encode(prefs, buffer, sizeof buffer, true, foreign);
+    TEST_ASSERT_TRUE(std::string(buffer, chosen).find("\"language\": \"uk\"") != std::string::npos);
+}
+
+// Only a code that looks like one is kept: anything else stays English, as before. 15 characters fit
+// ForeignLanguageBytes with its NUL; 16 do not.
+void test_a_foreign_value_that_is_no_code_is_not_kept() {
+    const auto base = encode([] { Preferences p; p.language = i18n::find("de"); return p; }());
+    {
+        const auto json = replaced(base, "\"de\"", "\"abcdefghijklmno\"");
+        Preferences prefs;
+        char foreign[PreferencesJson::ForeignLanguageBytes] = "";
+        TEST_ASSERT_TRUE(PreferencesJson::parse(json.data(), json.size(), prefs, foreign));
+        TEST_ASSERT_EQUAL_STRING("abcdefghijklmno", foreign);
+    }
+    for (const char *value : {"\"xx yy\"", "\"abcdefghijklmnop\"", "\"\"", "42"}) {
+        const auto json = replaced(base, "\"de\"", value);
+        Preferences prefs;
+        char foreign[PreferencesJson::ForeignLanguageBytes] = "set";
+        TEST_ASSERT_TRUE(PreferencesJson::parse(json.data(), json.size(), prefs, foreign));
+        TEST_ASSERT_EQUAL_STRING_MESSAGE("", foreign, value);
+    }
+}
+
 void test_invalid_index_is_not_valid() {
     Preferences prefs;
     prefs.language = uint8_t(i18n::LanguageCount);
@@ -86,5 +122,7 @@ int main() {
     RUN_TEST(test_languages_round_trip);
     RUN_TEST(test_unknown_values_read_as_english);
     RUN_TEST(test_invalid_index_is_not_valid);
+    RUN_TEST(test_a_foreign_language_code_survives_a_save);
+    RUN_TEST(test_a_foreign_value_that_is_no_code_is_not_kept);
     return UNITY_END();
 }
