@@ -32,6 +32,9 @@ public:
 
     Mode mode() const { return mode_; }
     bool mode(Mode value, uint32_t now);
+    // The user's choice (instrument menu, web page, Join): applied and saved for the next wake (GitHub #422).
+    bool chooseMode(Mode value, uint32_t now) { return mode(value, now) && saveMode(value); }
+    Mode restoredMode() const;
     bool scan();
     bool join(const char *ssid, const char *password, uint32_t now);
     const wifi_ap_record_t *network(unsigned index) const { return index < count_ ? networks_ + index : nullptr; }
@@ -71,6 +74,7 @@ private:
     void serveDns();
     void offerDns(uint32_t ip);
     bool saveDevelopment(bool enabled);
+    bool saveMode(Mode value);
     Bridge &bridge_;
     ScpiWebSocket webScpi_;
     LocalName localName_;
@@ -80,6 +84,7 @@ private:
     StaticQueue_t commandsControl_{};
     uint8_t commandsStorage_[2 * sizeof(PortalRequest)]{};
     Mode mode_ = Mode::Off;
+    uint8_t savedMode_ = uint8_t(Mode::Off);
     bool up_ = false, sntp_ = false, tcp_ = false, scanning_ = false, dnsOffered_ = false, debug_ = false;
     bool scpiLowLatency_ = false;
     std::atomic<bool> scanDone_{false}, apClients_{false}, stationDisconnected_{false};
