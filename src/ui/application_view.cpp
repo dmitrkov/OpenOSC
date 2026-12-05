@@ -365,7 +365,7 @@ void ApplicationView::usbConnected(bool connected) {
     if (wifi_ != ui::WifiIcon::Hidden) refreshIndicators(); // Wi-Fi moves to or from USB's place.
 }
 void ApplicationView::wifi(ui::WifiIcon icon) {
-    if (wifi_ == icon) return;
+    if (wifi_ == icon || !wifiIndicator_) return;
     wifi_ = icon;
     ui::StatusIcons::wifi(wifiIndicator_, icon);
     refreshIndicators();

@@ -362,8 +362,6 @@ bool meterPalettes(ApplicationView &view, lv_display_t *display, const Theme &th
     if (ok) std::puts("DMM Base colors: Amber and Paper colour the top bar and cards; Dark, overrides, menus, Scope and GEN keep theirs");
     return ok;
 }
-// Check the generator's localized output state (#403) before the first snapshot, after an update,
-// and after switching languages. The top badge also shows communication and hardware status.
 // Wi-Fi (GitHub #423): without USB in USB's place and nothing moves; beside USB the counter (and the
 // trigger with it) moves left by StatusBarLayout::WifiShift; hidden, the bar is as it was.
 bool wifiStates(ApplicationView &view, lv_display_t *display, const Theme &theme) {
@@ -371,24 +369,31 @@ bool wifiStates(ApplicationView &view, lv_display_t *display, const Theme &theme
     view.build(theme);
     view.measurement(ApplicationState{});
     view.counter(true, Counter);
+    scope::TriggerSettings trigger;
+    trigger.level = 1234; // Uncalibrated: the raw code, a text no other label shows.
+    view.scopeTrigger(trigger, scope::ChannelMetadata{});
     const auto refresh = [&] { lv_obj_invalidate(lv_screen_active()); lv_refr_now(display); };
     const auto dot = [&](int x) { return front[(4 + 9) * 320 + x + 4]; }; // The fan's dot, full ink.
     const auto counterX = [&] {
         auto *counter = findLabel(lv_screen_active(), Counter);
         return counter && visible(counter) ? int(lv_obj_get_x(counter)) : -1;
     };
-    const int beside = L::wifiX(L::Usb.x, true);
+    const auto levelX = [&] { // The trigger's level: its edge and channel tag move with it.
+        auto *level = findLabel(lv_screen_active(), "1234");
+        return level ? int(lv_obj_get_x(level)) : -1;
+    };
+    const int beside = L::wifiX(L::Usb.x, true), level = L::level(L::Trigger).x + plot::PlotFrame::TagWidth + 1;
     refresh();
     const uint16_t bare = dot(L::Usb.x), bareBeside = dot(beside);
     view.wifi(ui::WifiIcon::Good);
     refresh();
-    const bool alone = dot(L::Usb.x) != bare && counterX() == L::Fps.x;
+    const bool alone = dot(L::Usb.x) != bare && counterX() == L::Fps.x && levelX() == level;
     view.usbConnected(true);
     refresh();
-    const bool shifted = dot(beside) != bareBeside && counterX() == L::Fps.x - L::WifiShift;
+    const bool shifted = dot(beside) != bareBeside && counterX() == L::Fps.x - L::WifiShift && levelX() == level - L::WifiShift;
     view.wifi(ui::WifiIcon::Hidden);
     refresh();
-    const bool restored = dot(beside) == bareBeside && counterX() == L::Fps.x;
+    const bool restored = dot(beside) == bareBeside && counterX() == L::Fps.x && levelX() == level;
     view.usbConnected(false);
     view.counter(false, "");
     if (!alone || !shifted || !restored) {
@@ -398,6 +403,8 @@ bool wifiStates(ApplicationView &view, lv_display_t *display, const Theme &theme
     std::puts("Wi-Fi status icon: in USB's place without USB, beside it with the counter moved left, gone when hidden");
     return true;
 }
+// Check the generator's localized output state (#403) before the first snapshot, after an update,
+// and after switching languages. The top badge also shows communication and hardware status.
 bool generatorStates(ApplicationView &view, const Theme &theme) {
     const auto badge = [&] { return lv_label_get_text(view.element(ElementId::Status)); };
     const auto output = [&] { return lv_label_get_text(view.softKeys().value(3)); };

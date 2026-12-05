@@ -80,6 +80,9 @@ static_assert(L::StatusX + 64 + L::Gap <= L::Trigger.x, "\"SGL WAIT\" keeps the 
 static_assert(L::StatusX + 52 + L::Gap <= L::shifted(L::Trigger, true).x, "Beside Wi-Fi and USB, a 52 px pill keeps the trigger");
 static_assert(L::shifted(L::Fps, true).right() + L::Gap == L::wifiX(L::Usb.x, true) &&
               L::wifiX(L::Usb.x, true) + L::Usb.width + L::IconGap == L::Usb.x, "Counter, Wi-Fi and USB in a row");
+static_assert(L::shifted(L::Fps, true).right() + L::DenseGap == L::wifiX(L::UsbDense.x, true) &&
+              L::wifiX(L::UsbDense.x, true) + L::Usb.width <= L::UsbDense.x - L::DenseGap,
+              "Dense (clock beside a text battery): counter, Wi-Fi and USB in a row, 1 px apart at least");
 static_assert(L::MaximumStatus >= 154, "\"CAPTURE CONFIG ERROR\" must stay readable");
 static_assert(L::ClockBesideIcon.x == 296 && L::ClockBesideIcon.right() + L::ClockGap == L::BatteryIcon.x, "Glyph 296..300, 2 px before the icon");
 static_assert(L::ClockBesideIcon.x > L::Overview.right(), "Beside the icon the overview keeps its place");
