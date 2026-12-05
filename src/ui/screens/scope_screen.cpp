@@ -90,7 +90,7 @@ void ScopeScreen::cards() {
     const auto &view = host_.channelView(); // Each card names and tints its input by its on-screen slot.
     char scale[24], time[24], value[64], title[64], details[160];
     const bool mathReady = framed && model.storage().traces[plot::MathView::TraceIndex].enabled;
-    const auto scaleValue = mathSelected_ ? plot::ChannelScale{mathReady ? model.mathPerDivision() : 0, shown.channels[0].calibrated ? "V" : "cnt"}
+    const auto scaleValue = mathSelected_ ? plot::ChannelScale{mathReady ? model.mathPerDivision() : 0, shown.channels[0].calibrated ? shown.channels[0].unit() : "cnt"}
         : plot::DisplayScale::channel(selected, framed ? model.options().channels[channel_] : plot::ChannelOptions{});
     if (!mathSelected_ || mathReady) plot::Format::quantity(scaleValue.perDivision, scaleValue.unit, scale, sizeof scale, 3);
     else std::snprintf(scale, sizeof scale, "--");
@@ -144,7 +144,9 @@ void ScopeScreen::cards() {
     }
     bar.item(0, title, value, *next, true);
     // F2 Position: the channel it moves, with its coupling and probe.
-    const char *compactProbe = std::strcmp(probe, "x10000") == 0 ? "X10K" : probe;
+    // A current probe's sensitivity ("100mV/A") does not fit: its unit, the details line keeps the rest.
+    const char *compactProbe = selected.probeKind == scope::ProbeKind::Current ? selected.unit()
+                             : std::strcmp(probe, "x10000") == 0 ? "X10K" : probe;
     if (mathSelected_) std::snprintf(value, sizeof value, "MATH %s", mathCoupling);
     else std::snprintf(value, sizeof value, "CH%u %s %s", view.number(channel_), plot::DisplayScale::coupling(selected), compactProbe);
     bar.item(1, TextId::CardPosition, value);

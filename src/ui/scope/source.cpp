@@ -20,7 +20,8 @@ Source::Source(const scope::FrameView &frame, const Options &options, Statistics
     const auto *c = frame.metadata().channels;
     for (unsigned i = 0; i < 2; ++i)
         enabled_[i] = read_[i] = c[i].enabled && options.channels[i].visible;
-    bool compatible = c[0].enabled && c[1].enabled && c[0].calibrated == c[1].calibrated;
+    // Volts and amperes never add up (GitHub #324): MATH needs one probe type.
+    bool compatible = c[0].enabled && c[1].enabled && c[0].calibrated == c[1].calibrated && c[0].probeKind == c[1].probeKind;
     if (compatible && c[0].calibrated) {
         const double ratio = c[1].voltsPerCode * c[1].probeNumerator * c[0].probeDenominator /
                              (c[0].voltsPerCode * c[0].probeNumerator * c[1].probeDenominator);

@@ -191,9 +191,23 @@ currently unavailable reads `NAN` without adding an error to the queue.
 | Query | Fields in reply order |
 |---|---|
 | `ACQ:STAT?` | `TRIG:STAT?`, `TRIG:SWE?`, `ACQ:SRAT?`, `ACQ:INT:STAT?`, `ACQ:PROG?`, `CHAN1:FCNT?`, `CHAN2:FCNT?`, `MEAS:FCNT:QUAL?`, `SYST:REM?` |
-| `ACQ:SETT?` | `TIM:SCAL?`, `TIM:OFFS?`, `TRIG:EDGE:SOUR?`, `TRIG:EDGE:SLOP?`, `TRIG:EDGE:LEV?`, `TRIG:EDGE:NREJ?`, `TRIG:POS?`, `ACQ:MDEP?`, `ACQ:ROLL?`, `ACQ:INT?`, then `DISP?`, `COUP?`, `PROB?`, `SCAL?`, `OFFS?` for CHAN1 and again for CHAN2, then `TRIG:MODE?`, `TRIG:WHEN?`, `TRIG:TIME:LOW?`, `TRIG:TIME:UPP?`, `TRIG:LEV:LOW?`, `TRIG:LEV:HIGH?` |
+| `ACQ:SETT?` | `TIM:SCAL?`, `TIM:OFFS?`, `TRIG:EDGE:SOUR?`, `TRIG:EDGE:SLOP?`, `TRIG:EDGE:LEV?`, `TRIG:EDGE:NREJ?`, `TRIG:POS?`, `ACQ:MDEP?`, `ACQ:ROLL?`, `ACQ:INT?`, then `DISP?`, `COUP?`, `PROB?`, `SCAL?`, `OFFS?` for CHAN1 and again for CHAN2, then `TRIG:MODE?`, `TRIG:WHEN?`, `TRIG:TIME:LOW?`, `TRIG:TIME:UPP?`, `TRIG:LEV:LOW?`, `TRIG:LEV:HIGH?`, then `UNIT?` for CHAN1 and CHAN2 |
 
 Read video settings separately with `TRIG:VID:STAN?`, `TRIG:VID:SYNC?` and `TRIG:VID:LINE?`.
+
+## Current probes
+
+`CHAN<n>:UNIT VOLT|AMP` sets the probe type of a channel, as **Type** in the channel menu does.
+`CHAN<n>:UNIT?` reads `VOLT` or `AMP`. For `AMP`, `CHAN<n>:PROB` takes the current probe ratios
+in amperes per volt: `10` (100 mV/A), `100` (10 mV/A) and `1000` (1 mV/A). A ratio that is not
+a preset of the new type changes to that type's first preset.
+
+On a channel set to `AMP`, the channel's values are in amperes: `CHAN<n>:SCAL`, `RANG` and
+`OFFS`, the trigger levels of that source, the `DEC:` thresholds and hysteresis of its lines and
+the waveform data. These commands then accept `A`, `MA` and `UA`, and refuse `V`, `MV` and `UV`.
+A number without a unit is in amperes. Replies keep their field names: on such a channel the
+`WAV:MEAS?` fields named `_V` are in amperes, `voltsPerCode` in `WAV:SPEC?` and the gain in
+`WAV:PRE?` are amperes per code.
 
 ## Scope, DMM and generator together
 
@@ -431,7 +445,8 @@ MDIO uses the other channel. Frames carry `?` until the decoder sees a full
 32-bit preamble. Clause 45 fields are displayed by position.
 
 A `DEC:RES?` status of `ac_coupled` means a required DC-coupled input for RS-485,
-DMX512 or Modbus RTU is AC coupled.
+DMX512 or Modbus RTU is AC coupled. A status of `probe_types` means that two lines read
+together (a difference, I2C, SPI or MDIO) are on channels with different `CHAN<n>:UNIT`.
 
 ## Protocol decoder setup
 
@@ -500,8 +515,8 @@ and keywords are case-insensitive, in their short or long form.
 | `DEC:HYST <V>` | 0 to 100 V, total width of the band around the threshold | 0.2 V | `MAN` mode |
 
 - Whole numbers accept the `K`, `M` and `G` suffixes, for example `DEC:UART:BAUD 38.4K`.
-  Voltages accept `V`, `MV` and `UV`, times `S`, `MS`, `US` and `NS`, and
-  percentages `%`.
+  Voltages accept `V`, `MV` and `UV` (`A`, `MA` and `UA` on a channel set to
+  `CHAN<n>:UNIT AMP`), times `S`, `MS`, `US` and `NS`, and percentages `%`.
 - Voltages are set to 1 mV, times to 1 ns and sample points to 0.1 %. A value
   between two steps is refused.
 - Queries answer with keywords in short form, for example `NORM` or `CHAN2`.

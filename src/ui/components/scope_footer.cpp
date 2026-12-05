@@ -166,6 +166,7 @@ void ScopeFooter::readoutPanel(unsigned p) {
             }
         } else {
             if (!model_) continue;
+            item.probe = result_.values[c].probe(); // The record they were computed on: older ones keep their unit.
             const auto measurement = scope::Measurement(kind);
             item.valid = computed && result_.values[c].value(measurement, item.value);
             if (item.valid) {
