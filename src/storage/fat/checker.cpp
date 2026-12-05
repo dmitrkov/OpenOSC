@@ -128,8 +128,9 @@ bool Checker::allocation() {
         uint32_t value;
         if (!volume_.entry(c, value)) return false;
         if (!value) ++report_.freeClusters;
-        if (value == g.bad()) ++report_.badClusters;
-        const bool lost = !marked(c) && value && value != g.bad();
+        const bool bad = value == g.bad() || volume_.halfMarked(c, value); // A split entry's cut mark (fork #20).
+        if (bad) ++report_.badClusters;
+        const bool lost = !marked(c) && value && !bad;
         if (lost) ++report_.lostClusters;
         // After traversal, the same bitmap becomes the exact orphan repair set.
         mark(c, lost);

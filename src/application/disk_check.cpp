@@ -44,16 +44,20 @@ DiskCheck::Result DiskCheck::run(BlockDevice& disk) {
     // write would take it. A cut write's long chain is no longer that, nor a torn second FAT copy
     // (FatFs reads the active one); those wait for FAT CHECK without stopping the mount.
     const bool unsafe = healed && !checker->report().writable();
+    // FAT copies that differ: a mark in both would spoil RESTORE FAT COPY's intact one (Checker); the
+    // start after that repair marks.
+    const bool mirrors = checker->report().mirrorErrors;
     checker->~Checker();
     if (unsafe) return Result::Damaged;
     // A heal that failed once it meant to write: /openosc may be lost right now, so no mount may
     // create an empty one. A check that failed (time limit, read error): the mount goes on as before.
     if (!healed) return heal != fat::RootHeal::None ? Result::Damaged : Result::Unchecked;
-    if (heal != fat::RootHeal::Damaged) {
+    if (heal != fat::RootHeal::Damaged && !mirrors) {
         // FAT12 entries split across two sectors, taken out of use while free (fork #20). The volume's
         // buffers in the same bank: the checker is gone.
         static_assert(sizeof(fat::Volume) <= scope::AcquisitionArena::BankBytes, "The volume fits one arena bank");
-        auto* volume = new (scope::AcquisitionArena::bank(1)) fat::Volume(sectors);
+        Sectors own(disk); // Its own time limit: the check may have used most of the first.
+        auto* volume = new (scope::AcquisitionArena::bank(1)) fat::Volume(own);
         unsigned marked = 0;
         if (volume->open()) volume->reserveSplitEntries(marked);
         volume->~Volume();

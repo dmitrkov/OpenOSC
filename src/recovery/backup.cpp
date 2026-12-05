@@ -65,8 +65,10 @@ bool FactoryBackup::create(bool overwrite) {
     if (!fs_.mounted()) return fail("FAT VOLUME IS NOT AVAILABLE");
     // A cut between the renames below left the old backup as .old only: it gets its name back first.
     FILINFO info{};
-    if (!exists() && f_stat(Old, &info) == FR_OK && f_rename(Old, Path) != FR_OK) return fail("CANNOT RESTORE BACKUP FILE");
-    if (exists() && !overwrite) return fail("BACKUP ALREADY EXISTS");
+    const bool restored = !exists() && f_stat(Old, &info) == FR_OK;
+    if (restored && f_rename(Old, Path) != FR_OK) return fail("CANNOT RESTORE BACKUP FILE");
+    // The user confirmed a new backup where none showed: the one restored here is what it replaces.
+    if (exists() && !overwrite && !restored) return fail("BACKUP ALREADY EXISTS");
     if (!fs_.refreshFree() || fs_.freeBytes() < layout::FactoryBytes + 8192)
         return fail("NOT ENOUGH SPACE FOR BACKUP");
     if (!copy() || !verify()) return false;

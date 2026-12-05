@@ -66,7 +66,14 @@ bool BlockDevice::prepareFormat() {
     return true;
 }
 bool BlockDevice::completeFormat() {
-    if (!protectedFormat_) return sync();
+    if (!protectedFormat_) {
+        // The new volume's FAT for FatPulseMs: the boot sector read into the cache block, given up first.
+        if (!sync()) return false;
+        cacheValid_ = false;
+        fatBegin_ = fatEnd_ = 0;
+        if (nor_.read(0, scratch_, 512) && bootSectorSize(scratch_)) fatRegion(0);
+        return true;
+    }
     if (owner_ != MediaOwner::Local || !sync() || !journal_.enable()) return false;
     protectedFormat_ = false;
     return true;
@@ -113,7 +120,8 @@ bool BlockDevice::service(uint32_t now, bool idle) {
     const uint32_t pulse = fat ? FatPulseMs : PulseMs;
     if (int32_t(now - dirtyAt_) < int32_t(pulse) || int32_t(now - writtenAt_) < int32_t(QuietMs)) return false;
     if (flush()) return true;
-    dirtyAt_ = now; // A failing NOR: the next pulse in PulseMs, not every pass (the next sync reports it).
+    // A failing NOR: the next pulse in PulseMs, also for a FAT block, not every pass (the next sync reports it).
+    dirtyAt_ = now + PulseMs - pulse;
     return false;
 }
 
