@@ -2,6 +2,7 @@
 #if OPENOSC_BOARD == 703
 #include "openosc/calibration/interleave_match_wizard.hpp"
 #endif
+#include "openosc/application/disk_check.hpp"
 #include "openosc/application/firmware_upload.hpp"
 #include "openosc/application/generator_startup.hpp"
 #include "openosc/application/meter_restore.hpp"
@@ -72,6 +73,7 @@ public:
           preferences_(preferences), themes_(themes), shots_(shots), data_(data), images_(fs), imageReader_(fs) {}
     // The 360 MHz guard and what the boot made of it (main.cpp, before run()).
     void bootGuard(BootGuard &guard, const BootGuard::Start &start) { guard_ = &guard; bootStart_ = start; }
+    void diskCheck(DiskCheck::Result result) { diskCheck_ = result; } // Its boot notice (bootNotice).
     [[noreturn]] void run();
     enum class ModeChange : uint8_t { Selected, Busy, Refused };
 
@@ -647,6 +649,7 @@ private:
     PendingSaves saves_; // Theme/plot and settings files to write once, at shutdown.
     BootGuard *guard_ = nullptr;                // Without it (tests) the 360 MHz profile is refused.
     BootGuard::Start bootStart_{0, false, TextId::Count};
+    DiskCheck::Result diskCheck_ = DiskCheck::Result::Unchecked;
     BootConfirmation guardConfirmation_;
     bool started_ = false;                      // UI and measurement backend came up: may confirm 360.
     void serviceBootGuard(uint32_t now);

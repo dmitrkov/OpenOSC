@@ -6,7 +6,8 @@ namespace openosc {
 RecoveryVolume::Result RecoveryVolume::open(Filesystem& fs, bool storageReady, const char* branch, const fat::Report& report) {
     if (!storageReady) return {Status::NorUnavailable, FR_NOT_READY};
     // An invalid chain can make a live cluster look free. Update and backup both write to the volume.
-    if (report.blocked()) return {Status::NeedsRepair, FR_INT_ERR};
+    // With /openosc lost and not healed (rootMissing), a new branch would start an empty tree beside it.
+    if (report.blocked() || report.rootMissing) return {Status::NeedsRepair, FR_INT_ERR};
     if (!fs.mount(false)) return {Status::MountFailed, fs.result()};
     const FRESULT prepared = storage::ensureDirectory(branch);
     if (prepared == FR_OK) return {};

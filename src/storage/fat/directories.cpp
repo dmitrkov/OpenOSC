@@ -32,6 +32,7 @@ bool Checker::directorySector(uint32_t sector, unsigned entries, bool root, unsi
             if (!repair) {
                 if (hasLabel_ && std::memcmp(label_, entry, 11)) ++report_.invalidEntries;
                 std::memcpy(label_, entry, 11); hasLabel_ = true;
+                labelSector_ = sector;
             }
             continue;
         }
@@ -42,7 +43,10 @@ bool Checker::directorySector(uint32_t sector, unsigned entries, bool root, unsi
             continue;
         }
         uint8_t name[11];
-        if (root && shortName(storage::Layout::Root, name) && !std::memcmp(entry, name, 11)) hasRoot_ = true; // File or folder.
+        if (root && shortName(storage::Layout::Root, name) && !std::memcmp(entry, name, 11)) {
+            hasRoot_ = true; // File or folder; only a folder's place matters to healRoot().
+            if (attr & 16) { rootEntrySector_ = sector; rootSlot_ = i; }
+        }
         if (attr & 16) {
             if (size) {
                 if (!repair) ++report_.directorySizes;

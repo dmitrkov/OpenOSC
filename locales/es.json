@@ -535,6 +535,8 @@
         "msg_bad_settings_archived_backup_copy_restored": "Ajustes erróneos archivados; copia de respaldo restaurada",
         "msg_bad_settings_archived_defaults_written": "Ajustes erróneos archivados; valores predeterminados escritos",
         "msg_settings_restored_from_a_backup_copy": "Ajustes restaurados de una copia de respaldo",
+        "msg_lost_openosc_folder_restored": "Carpeta /openosc perdida restaurada",
+        "msg_disk_damaged_run_fat_check_in_recovery": "Disco dañado; ejecute la comprobación FAT en Recovery",
         "msg_high_unavailable_normal_active": "High no disponible; Normal activo",
         "msg_input_overflow_press_again": "Desbordamiento de entrada; pulse de nuevo",
         "msg_cannot_switch_measurement_hardware": "No se puede cambiar el hardware de medición",

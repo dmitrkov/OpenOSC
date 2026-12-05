@@ -7,8 +7,9 @@
 namespace openosc {
 // Milliseconds at each boot stage of the application, the first of each (SYST:BOOT?).
 struct BootTiming {
-    // Crc..Fat (f_mount) fall before Mounted; listed last so older fields keep their places.
-    enum Stage : unsigned { Start, Mounted, Settings, Guard, Clocks, Data, Display, View, Frame, Crc, Nor, Disk, Fat, Count };
+    // Crc..Fat (f_mount) fall before Mounted; listed last so older fields keep their places. Check: the
+    // FAT check and root heal (DiskCheck) between Disk and Fat.
+    enum Stage : unsigned { Start, Mounted, Settings, Guard, Clocks, Data, Display, View, Frame, Crc, Nor, Disk, Fat, Check, Count };
     static inline uint32_t at[Count]{};
     static inline uint16_t marked = 0;
     static void mark(Stage stage) {

@@ -48,7 +48,10 @@ void ApplicationController::serviceMcuTemperature(uint32_t now) {
 // stack under the main loop's deepest calls.
 [[gnu::noinline]] void ApplicationController::bootNotice(const PreferencesResult &applied) {
     char result[112]; applied.text(result,sizeof result);
-    if (bootStart_.notice != TextId::Count) view_.notify(Tooltip::Critical, tr(bootStart_.notice), Board::milliseconds());
+    // First: a damaged volume is not mounted (no settings read, nothing saved) until FAT CHECK in Recovery.
+    if (diskCheck_ == DiskCheck::Result::Damaged) view_.notify(Tooltip::Critical, tr(TextId::MsgDiskDamagedRunFatCheckInRecovery), Board::milliseconds());
+    else if (bootStart_.notice != TextId::Count) view_.notify(Tooltip::Critical, tr(bootStart_.notice), Board::milliseconds());
+    else if (diskCheck_ == DiskCheck::Result::Restored) view_.notify(Tooltip::Critical, tr(TextId::MsgLostOpenoscFolderRestored), Board::milliseconds());
     else if (!applied.ok()) view_.notify(Tooltip::Critical, result,Board::milliseconds());
     else if (preferences_.error()) view_.notify(Tooltip::Critical, preferences_.error(), Board::milliseconds());
     else if (preferences_.repaired() && preferences_.restored()) view_.notify(Tooltip::Critical, tr(TextId::MsgBadSettingsArchivedBackupCopyRestored), Board::milliseconds());

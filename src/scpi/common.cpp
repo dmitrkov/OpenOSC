@@ -105,7 +105,7 @@ bool Engine::common(const Command &c) {
         char text[ReplyBytes - 1]; // Whole entries that fit the reply (StallLog::text).
         if (!c.query || *c.argument) error(-108,c.query);
         else { backend_.stalls(text,sizeof text); reply("%s",text); }
-    } else if (match("SYSTem:BOOT")) { // ms at start,mounted,settings,guard,clocks,data,display,view,frame,crc,nor,disk,fat.
+    } else if (match("SYSTem:BOOT")) { // ms at start,mounted,settings,guard,clocks,data,display,view,frame,crc,nor,disk,fat,check.
         char text[Backend::BootTextBytes];
         if (!c.query || *c.argument) error(-108,c.query);
         else { backend_.bootTimes(text,sizeof text); reply("%s",text); }

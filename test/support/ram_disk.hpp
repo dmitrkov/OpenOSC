@@ -25,6 +25,8 @@ public:
     // may change; anything else is refused.
     bool write(uint32_t sector, const uint8_t* data) override {
         if (sector >= Sectors || failing) return false; // failing: a refusal that leaves no reason.
+        if (writesLeft == 0) return false;               // The power cut: nothing from here on is written.
+        if (writesLeft > 0) --writesLeft;
         uint8_t* target = &bytes[size_t(sector) * SectorBytes];
         refusal = nullptr;
         if (locked && sector == 0) {
@@ -43,6 +45,7 @@ public:
     uint8_t* sector(uint32_t index) { return &bytes[size_t(index) * SectorBytes]; }
     std::vector<uint8_t> bytes;
     bool locked = false, failing = false;
+    int writesLeft = -1; // Sector writes before a power cut; -1: no cut.
     const char* refusal = nullptr;
 };
 

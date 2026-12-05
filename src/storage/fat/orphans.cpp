@@ -21,6 +21,7 @@ bool erased(const uint8_t* entry) {
     for (unsigned i = 0; i < 32; ++i) if (entry[i] != 0xff) return false;
     return true;
 }
+void deleted(uint8_t* entry) { std::memset(entry, 0, 32); entry[0] = 0xe5; } // As the repair walk writes one.
 // An entry that names a file or folder: not free, erased, a long name part, the label or a dot entry.
 bool live(const uint8_t* entry) {
     return entry[0] && entry[0] != 0xe5 && entry[0] != '.' && entry[11] != 0x0f && !(entry[11] & 8) && !erased(entry);
@@ -125,7 +126,8 @@ bool Checker::adopt(uint32_t cluster, uint32_t top, unsigned depth) {
 // The marks left after adoption: each a top to link back, or a lost empty folder to free.
 bool Checker::tops() {
     const auto& g = volume_.geometry();
-    topCount_ = emptyClusters_ = 0;
+    topCount_ = emptyClusters_ = openoscTop_ = 0;
+    unsigned candidates = 0;
     Head head;
     for (uint32_t c = 2; c < g.clusters + 2; ++c) {
         if (!marked(c)) continue;
@@ -141,9 +143,12 @@ bool Checker::tops() {
         if (!head.directory) ++report_.lostFiles;
         else {
             ++report_.lostDirectories;
-            report_.restoresOpenosc |= !hasRoot_ && !head.parent && head.layout >= 2;
+            if (!head.parent && head.layout >= 2 && !candidates++) openoscTop_ = c;
         }
     }
+    // Two lost trees that both look like /openosc: which one it is stays a decision for a PC.
+    report_.restoresOpenosc = !hasRoot_ && candidates == 1;
+    report_.rootMissing = !hasRoot_ && report_.lostDirectories;
     return true;
 }
 bool Checker::orphans() {
@@ -206,29 +211,128 @@ bool Checker::place(const uint8_t* entry) {
         for (unsigned i = 0; i < volume_.geometry().sectorBytes / 32u; ++i) {
             uint8_t* slot = buffer_ + i * 32;
             if (slot[0] && slot[0] != 0xe5 && !erased(slot)) continue;
+            // At the directory's end: what follows in this sector stays the end, whatever a cut left.
+            if (!slot[0]) std::memset(slot + 32, 0, (volume_.geometry().sectorBytes / 32u - i - 1) * 32);
             std::memcpy(slot, entry, 32);
             return volume_.write(sector, buffer_);
         }
     }
     return fail("ROOT DIRECTORY FULL. REPAIR ON PC.");
 }
+// A root entry for the lost folder at `cluster`: its own "." entry's times; its ".." made to name the root.
+bool Checker::folderEntry(uint32_t cluster, uint8_t* entry) {
+    const auto& g = volume_.geometry();
+    const uint32_t sector = g.clusterSector(cluster);
+    if (!volume_.read(sector, buffer_)) return false;
+    std::memcpy(entry + 13, buffer_ + 13, 13);
+    entry[11] = 16;
+    setStart(entry, cluster);
+    if (!dotEntry(buffer_ + 32, 2) || !start(buffer_ + 32, g.bits)) return true;
+    setStart(buffer_ + 32, 0);
+    return volume_.write(sector, buffer_);
+}
+// /openosc's root entry for the lost tree at `cluster`, as f_mkdir("/openosc") made it: the 8.3 name
+// with FatFs's lower-case base name flag.
+bool Checker::openoscEntry(uint32_t cluster, uint8_t* entry) {
+    shortName(storage::Layout::Root, entry);
+    entry[12] = 0x08;
+    return folderEntry(cluster, entry);
+}
+// `entry` into the first free root entry outside the label's sector: deleted, erased, or past the end
+// (the first never used entry ends a FatFs directory, so all after it are free). `move`: the old
+// /openosc entry (rootEntrySector_, rootSlot_) goes. While the end lies in the label's sector before
+// the target, the new entry stays unseen until that sector is written: then that write deletes the old
+// entry and opens the end in one go. Otherwise the old entry goes first. A cut between the two writes
+// leaves one entry or none (a lost /openosc the next start links back), never two for one tree.
+bool Checker::linkOutsideLabel(const uint8_t* entry, bool move, bool& outside) {
+    const auto& g = volume_.geometry();
+    const unsigned perSector = g.sectorBytes / 32u;
+    // The first free entry before the label's sector and the first after it. While the directory ends
+    // in the label's sector, the one after it is unseen until that sector is written: the safer place,
+    // also when the one before is free (after the 2026-12-05 cut, an erased first sector).
+    struct Slot { uint32_t sector = 0; unsigned index = 0; bool found = false; } before, after;
+    bool ended = false, endedInLabel = false, labelSeen = false;
+    uint32_t sector = 0;
+    for (uint32_t index = 0; !after.found && rootSector(index, sector); ++index) {
+        if (!volume_.read(sector, buffer_)) return false;
+        const bool label = hasLabel_ && sector == labelSector_;
+        for (unsigned i = 0; i < perSector; ++i) {
+            const uint8_t* e = buffer_ + i * 32;
+            const bool free = ended || !e[0] || e[0] == 0xe5 || erased(e);
+            Slot& slot = labelSeen ? after : before;
+            if (free && !label && !slot.found) slot = {sector, i, true};
+            if (!e[0] && !ended) { ended = true; endedInLabel = label; }
+        }
+        labelSeen |= label;
+    }
+    // No room outside: a lost /openosc goes back anywhere (better than lost); an entry in place stays.
+    outside = before.found || after.found;
+    if (!outside) return move || place(entry);
+    const bool hidden = endedInLabel && after.found;
+    const Slot target = hidden || !before.found ? after : before;
+    // The label's sector: the old entry deleted, and with a hidden target its end opened: every entry
+    // from the end on deleted (0xE5), so bytes a cut left past the end never read as entries.
+    const auto rewriteLabel = [&]() {
+        if (!volume_.read(labelSector_, buffer_)) return false;
+        bool past = false;
+        for (unsigned i = 0; i < perSector; ++i) {
+            uint8_t* e = buffer_ + i * 32;
+            past |= hidden && !e[0];
+            if (past || erased(e)) deleted(e);
+        }
+        if (move && rootEntrySector_ == labelSector_) buffer_[rootSlot_ * 32] = 0xe5;
+        return volume_.write(labelSector_, buffer_);
+    };
+    if (move && !hidden && !rewriteLabel()) return false;
+    const unsigned slot = target.index;
+    if (!volume_.read(target.sector, buffer_)) return false;
+    const bool pastEnd = hidden || !buffer_[slot * 32];
+    for (unsigned i = 0; i < perSector; ++i) {
+        uint8_t* e = buffer_ + i * 32;
+        if (i > slot && pastEnd) std::memset(e, 0, 32); // Exactly one end after the entry, nothing stale.
+        else if (erased(e)) deleted(e);
+    }
+    std::memcpy(buffer_ + slot * 32, entry, 32);
+    if (!volume_.write(target.sector, buffer_)) return false;
+    return !hidden || rewriteLabel();
+}
+bool Checker::healRoot(RootHeal& result) {
+    result = RootHeal::None;
+    if (!check()) return false;
+    const auto& r = report_;
+    // Damaged only when /openosc itself is in question: other chain errors (a cut write) leave the
+    // volume usable as before, and nothing is linked or moved on a FAT in question.
+    if (r.rootMissing && (r.blocked() || !r.restoresOpenosc)) { result = RootHeal::Damaged; return true; }
+    if (r.blocked() || (!r.restoresOpenosc && !r.rootBesideLabel)) return true;
+    uint8_t entry[32]{};
+    if (r.restoresOpenosc) {
+        if (!openoscEntry(openoscTop_, entry)) return false;
+    } else {
+        if (!volume_.read(rootEntrySector_, buffer_)) return false;
+        std::memcpy(entry, buffer_ + rootSlot_ * 32, 32);
+    }
+    // Set before the writes: a caller that sees false with a result knows they may have begun.
+    result = r.restoresOpenosc ? RootHeal::Restored : RootHeal::Moved;
+    bool outside;
+    if (!linkOutsideLabel(entry, !r.restoresOpenosc, outside) || !volume_.finish()) return false;
+    if (!outside && !r.restoresOpenosc) result = RootHeal::None;
+    return true;
+}
 bool Checker::relink() {
     const auto& g = volume_.geometry();
-    bool restore = report_.restoresOpenosc;
     unsigned found = 0, file = 0;
     for (uint32_t i = 0; i < topCount_; ++i) {
         const uint32_t c = tops_[i];
         Head head;
         if (!inspect(c, head)) return false;
         uint8_t entry[32]{};
-        bool taken = true;
-        if (head.directory && restore && !head.parent && head.layout >= 2) {
-            shortName(storage::Layout::Root, entry);
-            if (!rootHas(entry, taken)) return false;
-            entry[12] = taken ? 0 : 0x08; // FatFs's lower-case base name: the entry f_mkdir("/openosc") made.
-            restore = false;
+        if (c == openoscTop_ && report_.restoresOpenosc) {
+            bool outside;
+            if (!openoscEntry(c, entry) || !linkOutsideLabel(entry, false, outside)) return false;
+            observer_.progress("LINKING LOST DATA", i + 1, topCount_);
+            continue;
         }
-        while (taken) {
+        for (bool taken = true; taken;) {
             char name[12];
             if (head.directory ? found > 999 : file > 9999) return fail("TOO MANY LOST ITEMS. REPAIR ON PC.");
             if (head.directory) std::snprintf(name, sizeof name, "FOUND   %03u", found++);
@@ -237,15 +341,7 @@ bool Checker::relink() {
             if (!rootHas(entry, taken)) return false;
         }
         if (head.directory) {
-            // The folder's own "." entry keeps its times; ".." now names the root.
-            const uint32_t sector = g.clusterSector(c);
-            if (!volume_.read(sector, buffer_)) return false;
-            std::memcpy(entry + 13, buffer_ + 13, 13);
-            entry[11] = 16;
-            if (dotEntry(buffer_ + 32, 2) && start(buffer_ + 32, g.bits)) {
-                setStart(buffer_ + 32, 0);
-                if (!volume_.write(sector, buffer_)) return false;
-            }
+            if (!folderEntry(c, entry)) return false;
         } else {
             uint32_t count;
             if (!chainClusters(c, count)) return false;
