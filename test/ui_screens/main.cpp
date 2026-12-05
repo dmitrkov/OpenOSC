@@ -364,6 +364,40 @@ bool meterPalettes(ApplicationView &view, lv_display_t *display, const Theme &th
 }
 // Check the generator's localized output state (#403) before the first snapshot, after an update,
 // and after switching languages. The top badge also shows communication and hardware status.
+// Wi-Fi (GitHub #423): without USB in USB's place and nothing moves; beside USB the counter (and the
+// trigger with it) moves left by StatusBarLayout::WifiShift; hidden, the bar is as it was.
+bool wifiStates(ApplicationView &view, lv_display_t *display, const Theme &theme) {
+    using L = ui::StatusBarLayout;
+    view.build(theme);
+    view.measurement(ApplicationState{});
+    view.counter(true, Counter);
+    const auto refresh = [&] { lv_obj_invalidate(lv_screen_active()); lv_refr_now(display); };
+    const auto dot = [&](int x) { return front[(4 + 9) * 320 + x + 4]; }; // The fan's dot, full ink.
+    const auto counterX = [&] {
+        auto *counter = findLabel(lv_screen_active(), Counter);
+        return counter && visible(counter) ? int(lv_obj_get_x(counter)) : -1;
+    };
+    const int beside = L::wifiX(L::Usb.x, true);
+    refresh();
+    const uint16_t bare = dot(L::Usb.x), bareBeside = dot(beside);
+    view.wifi(ui::WifiIcon::Good);
+    refresh();
+    const bool alone = dot(L::Usb.x) != bare && counterX() == L::Fps.x;
+    view.usbConnected(true);
+    refresh();
+    const bool shifted = dot(beside) != bareBeside && counterX() == L::Fps.x - L::WifiShift;
+    view.wifi(ui::WifiIcon::Hidden);
+    refresh();
+    const bool restored = dot(beside) == bareBeside && counterX() == L::Fps.x;
+    view.usbConnected(false);
+    view.counter(false, "");
+    if (!alone || !shifted || !restored) {
+        std::printf("Wi-Fi status icon FAILED: in USB's place %d, beside USB %d, hidden as before %d\n", alone, shifted, restored);
+        return false;
+    }
+    std::puts("Wi-Fi status icon: in USB's place without USB, beside it with the counter moved left, gone when hidden");
+    return true;
+}
 bool generatorStates(ApplicationView &view, const Theme &theme) {
     const auto badge = [&] { return lv_label_get_text(view.element(ElementId::Status)); };
     const auto output = [&] { return lv_label_get_text(view.softKeys().value(3)); };
@@ -519,6 +553,7 @@ int main(int argc, char **argv) {
     }
     if (!meterPalettes(view, display, theme)) return 1;
     if (!generatorStates(view, theme)) return 1;
+    if (!wifiStates(view, display, theme)) return 1;
     auto *report = std::fopen((directory + "/report.tsv").c_str(), "w");
     if (!report) return 2;
     std::fprintf(report, "language\tscreen\tcomponent\toutcome\tcritical\tbox_w\ttext_w\ttext\n");
@@ -544,6 +579,16 @@ int main(int argc, char **argv) {
         trigger.calibration(metadata);
         view.properties(trigger, 0);
         shot(display);
+        // Wi-Fi beside USB (GitHub #423): the counter and the trigger moved left.
+        fresh();
+        begin("scope-wifi-usb");
+        view.measurement(state);
+        view.capture(frame, false, 0, DataStatus::Ok);
+        view.counter(true, Counter);
+        view.usbConnected(true);
+        view.wifi(ui::WifiIcon::Fair);
+        shot(display);
+        view.counter(false, "");
         fresh();
         view.measurement(state);
         auto options = view.waveform().options();

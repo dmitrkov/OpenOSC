@@ -15,6 +15,9 @@ lv_image_dsc_t alphaImage(const uint8_t *alpha) {
     return image;
 }
 const lv_image_dsc_t usbImage = alphaImage(usbIconAlpha), generatorImage = alphaImage(generatorIconAlpha);
+// By WifiIcon, Hidden excepted.
+const lv_image_dsc_t wifiImages[] = {alphaImage(wifiAccessPointIconAlpha), alphaImage(wifiJoiningIconAlpha),
+                                     alphaImage(wifiWeakIconAlpha), alphaImage(wifiFairIconAlpha), alphaImage(wifiGoodIconAlpha)};
 lv_obj_t *icon(lv_obj_t *parent, const lv_image_dsc_t *image, int x, int y, uint32_t color) {
     auto *object = lv_image_create(parent);
     lv_image_set_src(object, image);
@@ -25,7 +28,13 @@ lv_obj_t *icon(lv_obj_t *parent, const lv_image_dsc_t *image, int x, int y, uint
 }
 static_assert(sizeof usbIconAlpha == StatusIcons::Width * StatusIcons::Height &&
               sizeof generatorIconAlpha == StatusIcons::Width * StatusIcons::Height, "Icon size");
+static_assert(sizeof wifiImages / sizeof *wifiImages == unsigned(WifiIcon::Good) && unsigned(WifiIcon::AccessPoint) == 1,
+              "A picture for each WifiIcon but Hidden");
 } // namespace
+lv_obj_t *StatusIcons::wifi(lv_obj_t *parent, int x, int y, uint32_t color) { return icon(parent, wifiImages, x, y, color); }
+void StatusIcons::wifi(lv_obj_t *object, WifiIcon kind) {
+    if (kind != WifiIcon::Hidden) lv_image_set_src(object, &wifiImages[unsigned(kind) - 1]);
+}
 lv_obj_t *StatusIcons::usb(lv_obj_t *parent, int x, int y, uint32_t color) { return icon(parent, &usbImage, x, y, color); }
 lv_obj_t *StatusIcons::generator(lv_obj_t *parent, int x, int y, uint32_t color) { return icon(parent, &generatorImage, x, y, color); }
 } // namespace openosc::ui

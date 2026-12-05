@@ -28,6 +28,7 @@ void ApplicationView::build(const Theme &theme) {
     adjustment_ = adjustmentTitle_ = adjustmentValue_ = nullptr;
     if (generatorIndicator_) lv_obj_delete(generatorIndicator_);
     if (usbIndicator_) lv_obj_delete(usbIndicator_);
+    if (wifiIndicator_) lv_obj_delete(wifiIndicator_);
     if (fps_) lv_obj_delete(fps_);
     if (trigger_) lv_obj_delete(trigger_);
     if (edge_) lv_obj_delete(edge_);
@@ -70,6 +71,8 @@ void ApplicationView::build(const Theme &theme) {
     generatorOn_ = false;
     usbIndicator_ = ui::StatusIcons::usb(screen, Layout::Usb.x, 4, theme.accent);
     lv_obj_set_hidden(usbIndicator_,true); usbConnected_ = false;
+    wifiIndicator_ = ui::StatusIcons::wifi(screen, Layout::Usb.x, 4, theme.accent);
+    lv_obj_set_hidden(wifiIndicator_, true); wifi_ = ui::WifiIcon::Hidden; wifiShift_ = false;
     overview_.create(screen, theme);
     edge_ = lv_line_create(screen);
     lv_obj_set_pos(edge_,Layout::edge(Layout::Trigger).x,5);
@@ -119,7 +122,8 @@ void ApplicationView::refreshIndicators() {
     statusRight_ = host_.statusRight();
     const bool scope = mode_ == MeasurementMode::Oscilloscope && !bodeHeader_;
     overview_.visible(scope);
-    const bool trigger = scope && trigger_ && edge_ && Layout::trigger(statusRight_);
+    placeWifi();
+    const bool trigger = scope && trigger_ && edge_ && Layout::trigger(statusRight_, wifiShift_);
     if (trigger_) lv_obj_set_hidden(trigger_, !trigger);
     if (edge_) lv_obj_set_hidden(edge_, !trigger);
     if (channelTag_) lv_obj_set_hidden(channelTag_, !trigger || channelTagChannel_ == NoTriggerChannel);
@@ -144,6 +148,7 @@ void ApplicationView::placeClock() {
         lv_obj_set_x(generatorIndicator_, (dense ? Layout::GeneratorDense : Layout::Generator).x);
         lv_obj_set_x(overview_.root(), (dense ? Layout::OverviewDense : Layout::Overview).x);
         lv_obj_set_pos(clock_, Layout::clock(dense).x, Layout::clockY(dense));
+        placeWifi(); // With USB.
     }
     const bool visible = on && ui::ProfileGlyph::shown(clockMode_);
     if (visible == !lv_obj_is_hidden(clock_)) return;
@@ -190,7 +195,7 @@ void ApplicationView::drawClock(lv_event_t *event) {
 void ApplicationView::placeFps(bool force) {
     using Layout = ui::StatusBarLayout;
     if (!fps_ || !trigger_) return; // Not built yet.
-    const bool visible = fpsWanted_ && Layout::clear(statusRight_, Layout::Fps) && !bodeHeader_;
+    const bool visible = fpsWanted_ && Layout::clear(statusRight_, Layout::shifted(Layout::Fps, wifiShift_)) && !bodeHeader_;
     if (!force && visible == fpsVisible_) return;
     fpsVisible_ = visible;
     lv_obj_set_hidden(fps_, !visible);
@@ -307,6 +312,7 @@ void ApplicationView::paintStatusIndicators() {
         battery_.colors();
     }
     lv_obj_set_style_image_recolor(usbIndicator_, lv_color_hex(usb), 0);
+    lv_obj_set_style_image_recolor(wifiIndicator_, lv_color_hex(usb), 0); // USB's colour, as its neighbour.
     lv_obj_set_style_image_recolor(generatorIndicator_, lv_color_hex(generator), 0);
     ui::Elements::textColor(fps_, muted);
 }
@@ -356,6 +362,35 @@ void ApplicationView::usbConnected(bool connected) {
     if (usbConnected_ == connected) return;
     usbConnected_ = connected; lv_obj_set_hidden(usbIndicator_,!connected);
     if (connected) raiseStatusIndicator(usbIndicator_);
+    if (wifi_ != ui::WifiIcon::Hidden) refreshIndicators(); // Wi-Fi moves to or from USB's place.
+}
+void ApplicationView::wifi(ui::WifiIcon icon) {
+    if (wifi_ == icon) return;
+    wifi_ = icon;
+    ui::StatusIcons::wifi(wifiIndicator_, icon);
+    refreshIndicators();
+}
+// Wi-Fi in USB's place while USB is not shown; beside USB, the counter and the trigger move left by one
+// icon (StatusBarLayout::wifiX). Hidden, the bar is as it was. A pill that reaches it hides it, as FPS.
+void ApplicationView::placeWifi() {
+    if (!wifiIndicator_ || !fps_ || !trigger_ || !edge_ || !channelTag_) return; // Not built yet.
+    using Layout = ui::StatusBarLayout;
+    const bool shown = wifi_ != ui::WifiIcon::Hidden, shift = shown && usbConnected_;
+    const int x = Layout::wifiX((clockLayout_ == 2 ? Layout::UsbDense : Layout::Usb).x, usbConnected_);
+    lv_obj_set_x(wifiIndicator_, x);
+    const bool visible = shown && Layout::clear(statusRight_, {x, ui::StatusIcons::Width});
+    if (visible == lv_obj_is_hidden(wifiIndicator_)) {
+        lv_obj_set_hidden(wifiIndicator_, !visible);
+        if (visible) raiseStatusIndicator(wifiIndicator_);
+    }
+    if (shift == wifiShift_) return;
+    wifiShift_ = shift;
+    const auto trigger = Layout::shifted(Layout::Trigger, shift);
+    lv_obj_set_x(edge_, Layout::edge(trigger).x);
+    lv_obj_set_x(channelTag_, Layout::level(trigger).x);
+    lv_obj_set_x(trigger_, Layout::level(trigger).x + plot::PlotFrame::TagWidth + 1);
+    lv_obj_set_x(fps_, Layout::shifted(Layout::Fps, shift).x);
+    placeFps(true);
 }
 void ApplicationView::notify(Tooltip kind, const char *text, uint32_t now, Notice notice) {
     if (!Tooltips::shown(tooltipsHidden_, kind)) return; // Before LVGL: a hidden kind costs nothing.
