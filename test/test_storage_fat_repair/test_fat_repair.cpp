@@ -260,6 +260,254 @@ void test_a_lost_chain_running_into_a_live_file_is_ambiguous() {
     TEST_ASSERT_TRUE(r.blocked());
 }
 
+namespace {
+// FAT edits behind FatFs's back: the damage a torn FAT sector leaves.
+struct Fat {
+    explicit Fat(test::RamDisk& disk) : volume(disk) { TEST_ASSERT_TRUE(volume.open()); }
+    uint32_t get(uint32_t cluster) {
+        uint32_t value;
+        TEST_ASSERT_TRUE(volume.entry(cluster, value));
+        return value;
+    }
+    void set(uint32_t cluster, uint32_t value) { TEST_ASSERT_TRUE(volume.setEntry(0, cluster, value) && volume.finish()); }
+    uint32_t freeCluster(uint32_t after = 2) {
+        for (uint32_t c = after; c < volume.geometry().clusters + 2; ++c) if (!get(c)) return c;
+        TEST_FAIL_MESSAGE("no free cluster");
+        return 0;
+    }
+    Volume volume;
+};
+// A lost file of `clusters` clusters: written through FatFs, then its root entry deleted.
+uint32_t lostFile(test::RamDisk& disk, const char* path, const char (&name)[12], unsigned clusters) {
+    const auto data = pattern(clusters * 4096, 6);
+    TEST_ASSERT_TRUE(test::mount(disk));
+    TEST_ASSERT_TRUE(test::writeFile(path, data.data(), UINT(data.size())));
+    TEST_ASSERT_TRUE(test::unmount());
+    uint8_t* root = disk.sector(rootSector(disk));
+    uint32_t first = 0;
+    for (unsigned i = 0; i < 128 && !first; ++i)
+        if (!std::memcmp(root + i * 32, name, 11)) first = Volume::u16(root + i * 32 + 26);
+    unlink(disk, name);
+    return first;
+}
+// Damage that linking back would turn into cross-links or chain errors: refused before any write.
+void assertRefused(test::RamDisk& disk) {
+    const std::vector<uint8_t> image = disk.bytes;
+    auto checker = checked(disk);
+    TEST_ASSERT_TRUE(checker->report().blocked());
+    TEST_ASSERT_FALSE(checker->repair(checker->report().fingerprint));
+    TEST_ASSERT_TRUE(image == disk.bytes);
+}
+} // namespace
+
+void test_two_lost_chains_sharing_a_tail_are_ambiguous() {
+    test::RamDisk disk;
+    install(disk);
+    const uint32_t a = lostFile(disk, "/A.BIN", "A       BIN", 2);
+    const uint32_t b = lostFile(disk, "/B.BIN", "B       BIN", 2);
+    Fat fat(disk);
+    fat.set(b, fat.get(a)); // B's first cluster now leads into A's tail.
+    assertRefused(disk);
+}
+
+void test_a_lost_loop_is_ambiguous() {
+    test::RamDisk disk;
+    install(disk);
+    const uint32_t a = lostFile(disk, "/A.BIN", "A       BIN", 3);
+    Fat fat(disk);
+    const uint32_t second = fat.get(a), third = fat.get(second);
+    fat.set(third, second); // second -> third -> second: no end.
+    assertRefused(disk);
+}
+
+void test_a_lost_chain_into_a_free_cluster_is_ambiguous() {
+    test::RamDisk disk;
+    install(disk);
+    const uint32_t a = lostFile(disk, "/A.BIN", "A       BIN", 2);
+    Fat fat(disk);
+    fat.set(fat.get(a), fat.freeCluster(a + 16)); // The last link written, its target's end mark not.
+    assertRefused(disk);
+}
+
+void test_a_lost_folder_naming_a_live_file_is_ambiguous() {
+    test::RamDisk disk;
+    install(disk);
+    TEST_ASSERT_TRUE(test::mount(disk));
+    TEST_ASSERT_EQUAL(FR_OK, f_mkdir("/KEEP"));
+    TEST_ASSERT_TRUE(test::writeFile("/KEEP/A.TXT", "hello", 5));
+    TEST_ASSERT_TRUE(test::unmount());
+    // KEEP/A.TXT made to point at /openosc/SETTINGS/settings.json's cluster, then KEEP lost.
+    Volume volume(disk);
+    TEST_ASSERT_TRUE(volume.open());
+    const auto& g = volume.geometry();
+    uint8_t* root = disk.sector(g.rootSector);
+    uint32_t keep = 0;
+    for (unsigned i = 0; i < 128 && !keep; ++i)
+        if (!std::memcmp(root + i * 32, "KEEP       ", 11)) keep = Volume::u16(root + i * 32 + 26);
+    TEST_ASSERT_TRUE(test::mount(disk));
+    FILINFO info;
+    TEST_ASSERT_EQUAL(FR_OK, f_stat("/openosc/SETTINGS/settings.json", &info));
+    FIL file;
+    TEST_ASSERT_EQUAL(FR_OK, f_open(&file, "/openosc/SETTINGS/settings.json", FA_READ));
+    const uint32_t live = file.obj.sclust;
+    f_close(&file);
+    TEST_ASSERT_TRUE(test::unmount());
+    uint8_t* keepEntries = disk.sector(g.clusterSector(keep));
+    for (unsigned i = 2; i < 128; ++i)
+        if (!std::memcmp(keepEntries + i * 32, "A       TXT", 11)) { keepEntries[i * 32 + 26] = uint8_t(live); keepEntries[i * 32 + 27] = uint8_t(live >> 8); }
+    unlink(disk, "KEEP       ");
+    assertRefused(disk);
+}
+
+// A file in the root already named OPENOSC: the lost tree comes back as FOUND.000, no second OPENOSC.
+void test_a_root_file_named_openosc_keeps_the_lost_tree_as_found() {
+    test::RamDisk disk;
+    install(disk);
+    tearRoot(disk);
+    TEST_ASSERT_TRUE(test::mount(disk));
+    TEST_ASSERT_TRUE(test::writeFile("/OPENOSC", "x", 1));
+    TEST_ASSERT_TRUE(test::unmount());
+    TEST_ASSERT_FALSE(checked(disk)->report().restoresOpenosc);
+    TEST_ASSERT_TRUE(repaired(disk));
+    TEST_ASSERT_TRUE(test::mount(disk));
+    assertFile("/FOUND.000/SETTINGS/settings.json", Settings, sizeof Settings - 1);
+    assertFile("/OPENOSC", "x", 1);
+    TEST_ASSERT_TRUE(test::unmount());
+    assertClean(disk);
+}
+
+// A reason the disk gave for an earlier write does not explain this one.
+void test_a_failed_write_does_not_report_an_older_reason() {
+    test::RamDisk disk;
+    install(disk);
+    Volume volume(disk);
+    TEST_ASSERT_TRUE(volume.open());
+    disk.refusal = "OLDER JOURNAL ERROR";
+    disk.failing = true;
+    uint8_t sector[test::RamDisk::SectorBytes];
+    std::memcpy(sector, disk.sector(1), sizeof sector);
+    TEST_ASSERT_FALSE(volume.write(1, sector));
+    TEST_ASSERT_EQUAL_STRING("FAT WRITE FAILED", volume.error());
+}
+
+namespace {
+// The root filled with empty files (entries, no clusters) until FatFs finds no free entry; then `spare`
+// of them deleted again.
+void fillRoot(test::RamDisk& disk, unsigned spare) {
+    TEST_ASSERT_TRUE(test::mount(disk));
+    unsigned n = 0;
+    for (;; ++n) {
+        char name[16];
+        std::snprintf(name, sizeof name, "/F%04u", n);
+        FIL file;
+        if (f_open(&file, name, FA_CREATE_NEW | FA_WRITE) != FR_OK) break;
+        f_close(&file);
+    }
+    for (unsigned i = 0; i < spare; ++i) {
+        char name[16];
+        std::snprintf(name, sizeof name, "/F%04u", n - 1 - i);
+        TEST_ASSERT_EQUAL(FR_OK, f_unlink(name));
+    }
+    TEST_ASSERT_TRUE(test::unmount());
+}
+uint8_t* rootEntry(test::RamDisk& disk, const char (&name)[12]) {
+    uint8_t* root = disk.sector(rootSector(disk));
+    for (unsigned i = 0; i < 128; ++i) if (!std::memcmp(root + i * 32, name, 11)) return root + i * 32;
+    TEST_FAIL_MESSAGE("root entry not found");
+    return nullptr;
+}
+} // namespace
+
+void test_exactly_enough_free_root_entries_is_enough() {
+    test::RamDisk disk;
+    install(disk);
+    lostFile(disk, "/A.BIN", "A       BIN", 1);
+    lostFile(disk, "/B.BIN", "B       BIN", 1);
+    fillRoot(disk, 2);
+    TEST_ASSERT_EQUAL(2, checked(disk)->report().lostFiles);
+    TEST_ASSERT_TRUE(repaired(disk));
+    assertClean(disk);
+}
+
+void test_one_free_root_entry_short_refuses_even_with_other_fixes() {
+    test::RamDisk disk;
+    install(disk);
+    lostFile(disk, "/A.BIN", "A       BIN", 1);
+    lostFile(disk, "/B.BIN", "B       BIN", 1);
+    fillRoot(disk, 1);
+    Volume::put32(rootEntry(disk, "OPENOSC    ") + 28, 4096); // A folder size: a fix repair also makes.
+    TEST_ASSERT_EQUAL(1, checked(disk)->report().directorySizes);
+    const std::vector<uint8_t> image = disk.bytes;
+    auto checker = checked(disk);
+    TEST_ASSERT_FALSE(checker->repair(checker->report().fingerprint));
+    TEST_ASSERT_EQUAL_STRING("ROOT DIRECTORY FULL. REPAIR ON PC.", checker->error());
+    TEST_ASSERT_TRUE(image == disk.bytes);
+}
+
+void test_two_lost_folders_come_back_under_two_names() {
+    test::RamDisk disk;
+    install(disk);
+    TEST_ASSERT_TRUE(test::mount(disk));
+    TEST_ASSERT_EQUAL(FR_OK, f_mkdir("/ONE"));
+    TEST_ASSERT_TRUE(test::writeFile("/ONE/A.TXT", "one", 3));
+    TEST_ASSERT_EQUAL(FR_OK, f_mkdir("/TWO"));
+    TEST_ASSERT_TRUE(test::writeFile("/TWO/A.TXT", "two", 3));
+    TEST_ASSERT_TRUE(test::unmount());
+    unlink(disk, "ONE        ");
+    unlink(disk, "TWO        ");
+    TEST_ASSERT_TRUE(repaired(disk));
+    TEST_ASSERT_TRUE(test::mount(disk));
+    std::vector<uint8_t> first, second;
+    TEST_ASSERT_TRUE(test::readFile("/FOUND.000/A.TXT", first));
+    TEST_ASSERT_TRUE(test::readFile("/FOUND.001/A.TXT", second));
+    TEST_ASSERT_TRUE(std::string(first.begin(), first.end()) + std::string(second.begin(), second.end()) == "onetwo"
+                     || std::string(first.begin(), first.end()) + std::string(second.begin(), second.end()) == "twoone");
+    TEST_ASSERT_TRUE(test::unmount());
+    assertClean(disk);
+}
+
+// A copy of the tree lost beside a live /openosc: it is not the missing /openosc, so FOUND.000.
+void test_a_lost_openosc_like_folder_beside_a_live_one_is_found() {
+    test::RamDisk disk;
+    install(disk);
+    TEST_ASSERT_TRUE(test::mount(disk));
+    for (const char* path : {"/OLD", "/OLD/SETTINGS", "/OLD/UPDATE"}) TEST_ASSERT_EQUAL(FR_OK, f_mkdir(path));
+    TEST_ASSERT_TRUE(test::unmount());
+    unlink(disk, "OLD        ");
+    TEST_ASSERT_FALSE(checked(disk)->report().restoresOpenosc);
+    TEST_ASSERT_TRUE(repaired(disk));
+    TEST_ASSERT_TRUE(test::mount(disk));
+    DIR dir;
+    TEST_ASSERT_EQUAL(FR_OK, f_opendir(&dir, "/FOUND.000/SETTINGS"));
+    f_closedir(&dir);
+    assertFile("/openosc/SETTINGS/settings.json", Settings, sizeof Settings - 1);
+    TEST_ASSERT_TRUE(test::unmount());
+    assertClean(disk);
+}
+
+// A torn entry inside the lost folder: the directory fixes run after the link, over the folder too.
+void test_an_erased_entry_inside_a_lost_folder_is_fixed_with_it() {
+    test::RamDisk disk;
+    install(disk);
+    TEST_ASSERT_TRUE(test::mount(disk));
+    TEST_ASSERT_EQUAL(FR_OK, f_mkdir("/KEEP"));
+    TEST_ASSERT_TRUE(test::writeFile("/KEEP/A.TXT", "hello", 5));
+    TEST_ASSERT_TRUE(test::writeFile("/KEEP/B.TXT", "torn", 4));
+    TEST_ASSERT_TRUE(test::unmount());
+    Volume volume(disk);
+    TEST_ASSERT_TRUE(volume.open());
+    uint8_t* entries = disk.sector(volume.geometry().clusterSector(Volume::u16(rootEntry(disk, "KEEP       ") + 26)));
+    for (unsigned i = 2; i < 128; ++i)
+        if (!std::memcmp(entries + i * 32, "B       TXT", 11)) std::memset(entries + i * 32, 0xff, 32);
+    unlink(disk, "KEEP       ");
+    TEST_ASSERT_TRUE(repaired(disk));
+    TEST_ASSERT_TRUE(test::mount(disk));
+    assertFile("/FOUND.000/A.TXT", "hello", 5);
+    TEST_ASSERT_EQUAL(FR_OK, f_stat("/FILE0000.CHK", nullptr)); // B.TXT's data, its entry gone.
+    TEST_ASSERT_TRUE(test::unmount());
+    assertClean(disk);
+}
+
 // A write the disk refuses reports the disk's reason (the journal's), not a failed verify.
 void test_a_refused_write_reports_the_disk_reason() {
     test::RamDisk disk;
@@ -285,5 +533,16 @@ int main(int, char**) {
     RUN_TEST(test_a_full_root_refuses_before_writing);
     RUN_TEST(test_a_lost_chain_running_into_a_live_file_is_ambiguous);
     RUN_TEST(test_a_refused_write_reports_the_disk_reason);
+    RUN_TEST(test_two_lost_chains_sharing_a_tail_are_ambiguous);
+    RUN_TEST(test_a_lost_loop_is_ambiguous);
+    RUN_TEST(test_a_lost_chain_into_a_free_cluster_is_ambiguous);
+    RUN_TEST(test_a_lost_folder_naming_a_live_file_is_ambiguous);
+    RUN_TEST(test_a_root_file_named_openosc_keeps_the_lost_tree_as_found);
+    RUN_TEST(test_a_failed_write_does_not_report_an_older_reason);
+    RUN_TEST(test_exactly_enough_free_root_entries_is_enough);
+    RUN_TEST(test_one_free_root_entry_short_refuses_even_with_other_fixes);
+    RUN_TEST(test_two_lost_folders_come_back_under_two_names);
+    RUN_TEST(test_a_lost_openosc_like_folder_beside_a_live_one_is_found);
+    RUN_TEST(test_an_erased_entry_inside_a_lost_folder_is_fixed_with_it);
     return UNITY_END();
 }

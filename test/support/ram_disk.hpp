@@ -24,7 +24,7 @@ public:
     // As the journal takes a boot sector (BlockJournal::writeBoot): only the FAT12/16 state bits of byte 37
     // may change; anything else is refused.
     bool write(uint32_t sector, const uint8_t* data) override {
-        if (sector >= Sectors) return false;
+        if (sector >= Sectors || failing) return false; // failing: a refusal that leaves no reason.
         uint8_t* target = &bytes[size_t(sector) * SectorBytes];
         refusal = nullptr;
         if (locked && sector == 0) {
@@ -42,7 +42,7 @@ public:
     const char* error() const override { return refusal; }
     uint8_t* sector(uint32_t index) { return &bytes[size_t(index) * SectorBytes]; }
     std::vector<uint8_t> bytes;
-    bool locked = false;
+    bool locked = false, failing = false;
     const char* refusal = nullptr;
 };
 

@@ -60,10 +60,15 @@ public:
 private:
     // A lost chain's first cluster: a folder when its first entry is "." naming that cluster.
     struct Head { bool directory = false, live = false; uint32_t parent = 0; unsigned layout = 0; };
+    // Lost chains and folders repair links into the root; more never fit a FAT12/16 root.
+    static constexpr unsigned MaxTops = 512;
     static bool shortName(const char* path, uint8_t* name); // A path's last part as an 8.3 entry name (11 bytes).
     bool orphans();
+    bool narrow();
     bool inspect(uint32_t cluster, Head& head);
-    bool adopt(uint32_t cluster, unsigned depth);
+    bool adopt(uint32_t cluster, uint32_t top, unsigned depth);
+    bool chainClusters(uint32_t cluster, uint32_t& count);
+    bool tops();
     bool relink();
     bool rootSector(uint32_t index, uint32_t& sector);
     bool rootHas(const uint8_t* name, bool& has);
@@ -71,7 +76,7 @@ private:
     bool metadata();
     static bool erasedTail(const uint8_t* target, const uint8_t* source, uint32_t bytes);
     bool reserved();
-    bool traverse();
+    bool traverse(bool linked = false); // linked: as if the lost tops were already in the root.
     bool trial(FatSource source, const Report& raw, bool& blocked);
     bool mirrorCandidate() const;
     bool allocation();
@@ -88,8 +93,9 @@ private:
     Report report_{};
     Crc32 fingerprint_;
     const char* error_ = nullptr;
-    bool hasLabel_ = false, hasRoot_ = false; // hasRoot_: /openosc is in the root.
-    uint32_t freeRootEntries_ = 0;
+    bool hasLabel_ = false, hasRoot_ = false; // hasRoot_: the root has an OPENOSC entry, file or folder.
+    uint32_t freeRootEntries_ = 0, topCount_ = 0, emptyClusters_ = 0;
+    uint32_t tops_[MaxTops]{};
     uint8_t label_[11]{};
     alignas(4) uint8_t buffer_[4096];
     uint8_t bitmap_[(MaxClusters + 2 + 7) / 8];

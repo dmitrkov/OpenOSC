@@ -41,6 +41,8 @@ bool Checker::directorySector(uint32_t sector, unsigned entries, bool root, unsi
             if (!repair) ++report_.invalidEntries;
             continue;
         }
+        uint8_t name[11];
+        if (root && shortName(storage::Layout::Root, name) && !std::memcmp(entry, name, 11)) hasRoot_ = true; // File or folder.
         if (attr & 16) {
             if (size) {
                 if (!repair) ++report_.directorySizes;
@@ -48,8 +50,6 @@ bool Checker::directorySector(uint32_t sector, unsigned entries, bool root, unsi
             }
             if (dot) continue;
             if (!g.validCluster(cluster)) { if (!repair) ++report_.chainErrors; continue; }
-            uint8_t name[11];
-            if (root && shortName(storage::Layout::Root, name) && !std::memcmp(entry, name, 11)) hasRoot_ = true;
             if (changed && !volume_.write(sector, buffer_)) return false;
             changed = false;
             if (!directory(cluster, false, depth + 1, repair) || !volume_.read(sector, buffer_)) return false;

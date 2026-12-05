@@ -7,11 +7,15 @@ bool Checker::repair(uint32_t expectedFingerprint) {
     if (report_.blocked()) return fail("AMBIGUOUS DAMAGE. REPAIR ON PC.");
     if (report_.fingerprint != expectedFingerprint) return fail("DISK CHANGED. CHECK AGAIN.");
     if (!report_.fixes()) return true;
-    if (report_.lostDirectories + report_.lostFiles > freeRootEntries_) return fail("ROOT DIRECTORY FULL. REPAIR ON PC.");
+    if (topCount_ > freeRootEntries_ || topCount_ > MaxTops) return fail("ROOT DIRECTORY FULL. REPAIR ON PC.");
     const auto& g = volume_.geometry();
+    // Lost data first, then the directory fixes over the whole tree, the linked folders included. What no
+    // entry reaches after that (lost empty folders) is the orphan set repairAllocation() frees.
+    if (!relink()) return false;
     observer_.progress("REPAIRING DIRECTORY METADATA", 0, 1);
-    if (!directory(g.rootCluster, true, 0, true) || !relink() || !repairAllocation()
-        || !repairMetadata() || !volume_.finish()) return false;
+    if (!directory(g.rootCluster, true, 0, true)) return false;
+    report_ = {};
+    if (!traverse() || !repairAllocation() || !repairMetadata() || !volume_.finish()) return false;
     if (!check()) return false;
     return (!report_.blocked() && !report_.fixes()) || fail("FAT ERRORS REMAIN AFTER REPAIR");
 }
