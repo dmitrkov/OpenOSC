@@ -59,6 +59,9 @@ void ApplicationController::serviceMcuTemperature(uint32_t now) {
     else if (preferences_.repaired() && preferences_.restored()) view_.notify(Tooltip::Critical, tr(TextId::MsgBadSettingsArchivedBackupCopyRestored), Board::milliseconds());
     else if (preferences_.repaired()) view_.notify(Tooltip::Critical, tr(TextId::MsgBadSettingsArchivedDefaultsWritten), Board::milliseconds());
     else if (preferences_.restored()) view_.notify(Tooltip::Critical, tr(TextId::MsgSettingsRestoredFromABackupCopy), Board::milliseconds());
+    // A worn NOR (fork #27), at each start: before the notices that may come at every start too.
+    else if (NorWear::Summary wear; fs_.mounted() && fs_.device().wear(wear) && wear.warning())
+        view_.notify(Tooltip::Critical, tr(TextId::MsgNorWearingOut), Board::milliseconds());
     else if (fontsNotice_) view_.notify(Tooltip::Critical, tr(TextId::MsgLanguageFontsMissing), Board::milliseconds());
     else if (const char *theme = ThemeNotice::text(themes_)) view_.notify(Tooltip::Critical, theme, Board::milliseconds());
     else if (themes_.error()) view_.notify(Tooltip::Critical, themes_.error(), Board::milliseconds());

@@ -101,7 +101,7 @@ void test_a_volume_renamed_on_the_pc_keeps_its_journal() {
 // A marker an earlier build wrote (its fingerprint with the label): still the volume's own.
 void test_a_marker_with_the_label_in_its_fingerprint_still_matches() {
     protectedVolume();
-    constexpr uint32_t Marker = 16 * 1024 * 1024 - (32 * 2 * Block + Block) + 256; // block_journal.hpp.
+    constexpr uint32_t Marker = BlockJournal::MarkerAddress + 256; // The volume marker's copy (CompleteOffset).
     uint8_t boot[512];
     std::memcpy(boot, test::nor.bytes.data(), sizeof boot);
     boot[37] &= ~3; // The FAT state bits stay out, as ever.

@@ -1,4 +1,5 @@
 #include "openosc/storage/nor_flash.hpp"
+#include "openosc/storage/nor_wear.hpp"
 #include "openosc/platform/board.hpp"
 #include "openosc/platform/usb_trace.hpp"
 #include "openosc/platform/cooperative_service.hpp"
@@ -69,7 +70,10 @@ bool NorFlash::matches(uint32_t address, const uint8_t* data, uint32_t size, boo
 bool NorFlash::eraseSector(uint32_t address) {
     if ((address & 4095) || address >= geometry_.capacity || geometry_.capacity - address < 4096)
         return fail("NOR ERASE OUT OF RANGE");
-    return writeEnable() && addressed(0x20, address, nullptr, nullptr, 0) && ready();
+    const uint32_t start = Board::milliseconds();
+    const bool erased = writeEnable() && addressed(0x20, address, nullptr, nullptr, 0) && ready();
+    if (norWear) norWear->erased(address, Board::milliseconds() - start, erased); // Wear (fork #27).
+    return erased;
 }
 
 bool NorFlash::programPage(uint32_t address, const uint8_t* data, uint16_t size) {
@@ -78,6 +82,7 @@ bool NorFlash::programPage(uint32_t address, const uint8_t* data, uint16_t size)
     bool identical;
     if (!writeEnable() || !addressed(0x02, address, data, nullptr, size) || !ready()
         || !matches(address, data, size, identical)) return false;
+    if (!identical && norWear) norWear->failed(); // A sign of wear (fork #27).
     return identical || fail("NOR WRITE VERIFY FAILED");
 }
 
@@ -98,7 +103,10 @@ bool NorFlash::writeSector(uint32_t address, const uint8_t* data, bool forceEras
         } else {
             bool identical;
             if (!matches(address + offset, data + offset, 256, identical)) return false;
-            if (!identical) return fail("NOR ERASE VERIFY FAILED");
+            if (!identical) {
+                if (norWear) norWear->failed();
+                return fail("NOR ERASE VERIFY FAILED");
+            }
         }
         Board::service();
     }

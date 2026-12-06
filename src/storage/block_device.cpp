@@ -28,11 +28,13 @@ bool BlockDevice::initialize() {
     cacheValid_ = dirty_ = failedFlush_ = protectedFormat_ = false;
     fatBegin_ = fatEnd_ = 0;
     visibleBytes_ = nor_.geometry().capacity;
+    norWear = &wear_; // The journal's own erases (a replay) count too.
     blocked_ = !journal_.open(scratch_);
     if (blocked_) return false;
     if (journal_.active()) {
         visibleBytes_ = BlockJournal::StockDiskBytes;
         sectorSize_ = BlockJournal::BlockBytes;
+        wear_.open(); // The room past the volume is free on the protected one; not counting is no error.
         return true;
     }
     if (!nor_.read(0, scratch_, 512)) return false;
@@ -76,6 +78,7 @@ bool BlockDevice::completeFormat() {
     }
     if (owner_ != MediaOwner::Local || !sync() || !journal_.enable()) return false;
     protectedFormat_ = false;
+    wear_.open(); // The protected volume's spare room is free now (fork #27): counting starts at once.
     return true;
 }
 bool BlockDevice::writeBlock(uint32_t physical) {
@@ -114,7 +117,22 @@ bool BlockDevice::setOwner(MediaOwner owner) {
     owner_ = owner;
     return true;
 }
+// A dirty block is not written early for it (its erase, the wear it measures): the last summary then.
+bool BlockDevice::wear(NorWear::Summary& summary) {
+    if (owner_ == MediaOwner::Local && wear_.counting() && !dirty_) {
+        cacheValid_ = false; // scratch_ counts now.
+        wearKnown_ = wear_.summary(scratch_, wearSummary_);
+    }
+    summary = wearSummary_;
+    return wearKnown_;
+}
+void BlockDevice::serviceWear() {
+    if (owner_ != MediaOwner::Local || dirty_ || !wear_.due()) return;
+    cacheValid_ = false;
+    wear_.fold(scratch_);
+}
 bool BlockDevice::service(uint32_t now, bool idle) {
+    if (idle) serviceWear(); // Nothing dirty to flush: the counter's fold, rarely, in the same quiet.
     if (!idle || !dirty_ || owner_ != MediaOwner::Local) return false;
     const bool fat = cached_ + 4096 > fatBegin_ && cached_ < fatEnd_; // The block holds part of a FAT copy.
     const uint32_t pulse = fat ? FatPulseMs : PulseMs;

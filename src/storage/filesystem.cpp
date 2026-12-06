@@ -14,6 +14,9 @@ bool Filesystem::mount(bool count) {
     return mounted_;
 }
 bool Filesystem::unmount() {
+    // The erase counts in RAM to the NOR (fork #27): a power-off or handoff may follow. Not while the
+    // host owns the disk: its writes run in the USB interrupt (Recovery keeps them once USB stops).
+    if (disk_.owner() == MediaOwner::Local) disk_.keepWear();
     // While MSC owns the disk, only its callbacks or its detach path can retry a pending host write.
     if (!mounted_) return disk_.owner() == MediaOwner::Host || disk_.flush();
     result_ = f_sync_volume("");

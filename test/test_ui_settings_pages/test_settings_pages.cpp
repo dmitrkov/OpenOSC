@@ -93,12 +93,31 @@ void page(ui::SettingsMenu &settings, const Preferences &prefs, const ui::MenuPa
         ui::PropertyNavigator navigator;
         navigator.reset(row);
         const ui::SettingsProperties rows(settings, prefs, prefs.scope.runMode);
-        // A mounted volume the journal does not cover (fork #25): its notice line drawn too.
-        if (settings.information()) ui::SettingsView(menu, palette).information(settings, {0x852018, 16u << 20, 12000u << 10, true, 0, 0, nullptr, true});
-        else ui::SettingsView(menu, palette).menu(settings, rows, navigator, tr(TextId::MsgSavesWhenSettingsCloses));
+        if (settings.information()) {
+            // The storage page's last line in each of its states: a volume the journal does not cover
+            // (fork #25); the most worn block (fork #27) with the widest counts it may show, without errors
+            // and with them.
+            openosc::NorWear::Summary wear;
+            wear.maxErases = 999999;
+            wear.block = 0xfff;
+            const DeviceInfo base{0x852018, 16u << 20, 12000u << 10, true};
+            DeviceInfo unprotected = base, worn = base, failing = base;
+            unprotected.unprotected = true;
+            worn.wearKnown = failing.wearKnown = true;
+            worn.wear = failing.wear = wear;
+            failing.wear.errors = 99999;
+            for (const DeviceInfo *info : {&unprotected, &worn, &failing}) {
+                lv_obj_clean(menu);
+                ui::SettingsView(menu, palette).information(settings, *info);
+                std::snprintf(where, sizeof where, "%s %s state %u", i18n::code(i18n::language()), settings.title(),
+                              unsigned(info == &unprotected ? 0 : info == &worn ? 1 : 2));
+                shot(where);
+            }
+            break;
+        }
+        ui::SettingsView(menu, palette).menu(settings, rows, navigator, tr(TextId::MsgSavesWhenSettingsCloses));
         std::snprintf(where, sizeof where, "%s %s row %u", i18n::code(i18n::language()), settings.title(), row);
         shot(where);
-        if (settings.information()) break;
     }
 }
 void walk(ui::SettingsMenu &settings, const Preferences &prefs, const ui::MenuPalette &palette, unsigned depth) {

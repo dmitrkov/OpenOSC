@@ -7,6 +7,7 @@
 // a test.
 #include "openosc/platform/watchdog.hpp"
 #include "openosc/storage/nor_flash.hpp"
+#include "openosc/storage/nor_wear.hpp"
 #include <cstring>
 #include <vector>
 
@@ -17,6 +18,7 @@ struct RamNor {
     int operationsLeft = -1; // -1: no cut.
     bool torn = false, cut = false; // cut: the power went (the operation that met it is the torn one).
     unsigned erases = 0, operations = 0;
+    uint32_t eraseMs = 0; // How long the driver measures an erase to take (its hook's `ms`).
     // True: the operation runs whole. False: the power is cut; `half` then says whether it runs half.
     bool operation(bool& half) {
         half = false;
@@ -58,9 +60,9 @@ bool NorFlash::eraseSector(uint32_t address) {
     bool half;
     const bool whole = test::nor.operation(half);
     if (whole || half) std::memset(&test::nor.bytes[address], 0xff, whole ? 4096 : 2048);
-    if (!whole) return fail("NOR POWER CUT");
-    ++test::nor.erases;
-    return true;
+    if (whole) ++test::nor.erases;
+    if (norWear && !test::nor.cut) norWear->erased(address, test::nor.eraseMs, whole); // As nor_io.cpp; none at a cut.
+    return whole || fail("NOR POWER CUT");
 }
 bool NorFlash::programPage(uint32_t address, const uint8_t* data, uint16_t size) {
     if ((address & 255) + size > 256 || address >= geometry_.capacity || !data || !size)

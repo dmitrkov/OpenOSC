@@ -400,6 +400,7 @@ companion::SignalLevels InstrumentBackend::wirelessSignals() const {
 #endif
 }
 bool InstrumentBackend::memory(MemorySnapshot &m) const { return application_.uiReady_ && GuiHeap::read(m); }
+bool InstrumentBackend::norWear(NorWear::Summary &s) { return application_.fs_.mounted() && application_.fs_.device().wear(s); }
 size_t InstrumentBackend::stalls(char *out, size_t size) const { return application_.stalls_.text(out, size); }
 static_assert(BootTiming::Count * 11 + 6 < scpi::Backend::BootTextBytes, "SYST:BOOT? buffer");
 size_t InstrumentBackend::bootTimes(char *out, size_t size) const { return BootTiming::text(out, size); }
