@@ -1036,6 +1036,7 @@
     "msg_saved_at_power_off": "Beim Ausschalten gespeichert",
     "msg_saves_when_settings_closes": "Wird beim Schließen des Menüs gespeichert",
     "msg_nor_wearing_out": "Flash nutzt sich ab: Daten sichern, Austausch planen",
+    "msg_storage_back_restart": "Speicher wieder da: Gerät neu starten, um Einstellungen zu laden",
     "msg_reference_needs_a_completed_frame": "Referenz benötigt ein vollständig erfasstes Bild",
     "msg_xy_needs_ch1_ch2_enabled_and_visible": "XY benötigt CH1 und CH2, aktiviert und sichtbar",
     "msg_reference_needs_a_visible_y_t_channel": "Referenz benötigt einen sichtbaren Y-T-Kanal",

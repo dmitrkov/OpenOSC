@@ -661,6 +661,7 @@
         "msg_saved_at_power_off": "Збережеться при вимкненні",
         "msg_saves_when_settings_closes": "Збережеться після закриття меню",
         "msg_nor_wearing_out": "Флеш зношується: збережіть дані, плануйте заміну",
+        "msg_storage_back_restart": "Диск знову доступний: перезапустіть прилад, щоб завантажити налаштування",
         "msg_reference_needs_a_completed_frame": "Для еталона потрібен завершений кадр",
         "msg_xy_needs_ch1_ch2_enabled_and_visible": "Для XY потрібні ввімкнені й видимі CH1 і CH2",
         "msg_reference_needs_a_visible_y_t_channel": "Для еталона потрібен видимий канал Y-T",

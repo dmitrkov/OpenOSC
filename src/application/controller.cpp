@@ -487,6 +487,7 @@ void ApplicationController::store(uint32_t now) {
                         !((state_.mode == MeasurementMode::Oscilloscope || data_.parallel()) &&
                           data_.scopeRequest().trigger.mode == scope::TriggerMode::Single && !data_.scopeHeld());
     if (fs_.service(now, unused)) stalls_.mark(StallLog::Save); // A cache flush happened: a NOR erase in this pass.
+    if (unused) retryStorage(now);
     followGeneratorOutput(now); // A confirmed OUTP ON just before a save is in it.
     // The power-off save's volume while changes wait (UI only): every minute, at once when they start or Settings opens.
     const bool pending = saves_.pending() && uiReady_ && !shutdownSequence_.active(); // The sequence reports its own save.
@@ -525,6 +526,21 @@ void ApplicationController::store(uint32_t now) {
     if (saveProblem_ && !view_.toastShowing() && (since >= 600000 || (saveProblem_ != saveWarned_ && since >= 120000))) {
         saveWarned_ = saveProblem_; saveWarnedAt_ = now; view_.notify(Tooltip::Critical, saveProblem_, now);
     }
+}
+// The NOR or its journal failed at start (fork #23): tried again once a minute while nobody uses the
+// device. The volume is not mounted here: its start check (fork #15) needs the capture's memory, and a
+// mount now would leave the session's settings (the defaults) to overwrite the saved ones. Once the
+// storage answers, one notice asks for a restart, which mounts it with the whole check.
+void ApplicationController::retryStorage(uint32_t now) {
+    if (!storageRetry_.due(now)) return;
+    storageRetry_.tried(now);
+    // Each step may wait out a NOR time out: progress between them, as the start does.
+    const bool nor = nor_.geometry().capacity || nor_.initialize();
+    Watchdog::progress();
+    if (!nor || !fs_.device().initialize()) return; // The journal may finish a cut write, as at a start.
+    Watchdog::progress();
+    storageRetry_.recovered();
+    if (uiReady_) view_.notify(Tooltip::Critical, tr(TextId::MsgStorageBackRestart), now);
 }
 void ApplicationController::queuePlotSave(uint32_t now) {
     saves_.plotChanged();

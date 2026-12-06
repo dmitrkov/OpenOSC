@@ -767,6 +767,7 @@
         "msg_saved_at_power_off": "Se guarda al apagar",
         "msg_saves_when_settings_closes": "Se guarda al cerrar el menú",
         "msg_nor_wearing_out": "La flash se desgasta: guarde los datos, prevea el cambio",
+        "msg_storage_back_restart": "Almacenamiento disponible: reinicie para cargar los ajustes",
         "msg_reference_needs_a_completed_frame": "La referencia requiere una trama completa",
         "msg_xy_needs_ch1_ch2_enabled_and_visible": "XY requiere CH1 + CH2 activos y visibles",
         "msg_reference_needs_a_visible_y_t_channel": "La referencia requiere un canal Y-T visible",
