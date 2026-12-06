@@ -30,15 +30,21 @@ struct Stack {
 };
 
 // A fresh 16 MiB NOR formatted by Recovery's FORMAT: the protected volume, its journal on.
+// Asserted after the stack is gone: a failed assertion leaves no FatFs pointer to it.
 inline void format() {
     nor = {};
-    Stack stack;
-    TEST_ASSERT_TRUE(stack.diskReady);
-    openosc::fat::Formatter formatter(stack.disk, stack.fs);
-    TEST_ASSERT_TRUE_MESSAGE(formatter.begin(), formatter.error());
-    while (formatter.busy()) formatter.service();
-    TEST_ASSERT_EQUAL_MESSAGE(int(openosc::fat::Formatter::State::Complete), int(formatter.state()), formatter.error());
-    TEST_ASSERT_TRUE(stack.disk.journaled());
+    const char* error = "NO DISK";
+    bool complete = false;
+    {
+        Stack stack;
+        if (stack.diskReady) {
+            openosc::fat::Formatter formatter(stack.disk, stack.fs);
+            if (formatter.begin()) while (formatter.busy()) formatter.service();
+            complete = formatter.state() == openosc::fat::Formatter::State::Complete && stack.disk.journaled();
+            error = formatter.error() ? formatter.error() : "JOURNAL OFF";
+        }
+    }
+    TEST_ASSERT_TRUE_MESSAGE(complete, error);
 }
 
 // The stack after a restart, mounted with the standard directories (as the application's start).

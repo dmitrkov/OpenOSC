@@ -59,17 +59,21 @@ void test_nothing_is_saved_before_a_load_reads_the_files() {
         saved.brightness = 30;
         TEST_ASSERT_TRUE(settings.save(saved));
     }
-    const auto before = file(Layout::SettingsFile);
+    const auto before = file(Layout::SettingsFile), copy = file(Layout::SettingsCopy);
+    TEST_ASSERT_FALSE(before == copy); // The saved values are not in the copy yet: a write would show.
     PreferencesFile unread(stack->fs); // A session whose load never ran (or failed).
     TEST_ASSERT_FALSE(unread.save(Preferences{}));
-    unread.keepCopy();
+    unread.keepCopy(); // Power-off.
     TEST_ASSERT_TRUE(file(Layout::SettingsFile) == before);
+    TEST_ASSERT_TRUE(file(Layout::SettingsCopy) == copy);
     // A load that cannot read (no volume) keeps it so.
     TEST_ASSERT_TRUE(stack->fs.unmount());
     TEST_ASSERT_FALSE(unread.load());
     TEST_ASSERT_TRUE(stack->fs.mount());
     TEST_ASSERT_FALSE(unread.save(Preferences{}));
+    unread.keepCopy();
     TEST_ASSERT_TRUE(file(Layout::SettingsFile) == before);
+    TEST_ASSERT_TRUE(file(Layout::SettingsCopy) == copy);
 }
 
 // A power cut after the save: the next start reads the saved values.

@@ -6,6 +6,7 @@
 // written, the ones still in the sector buffer too.
 #include "nor_stack.hpp"
 #include "openosc/data/fat_file.hpp"
+#include "openosc/data/memory.hpp"
 #include "openosc/storage/layout.hpp"
 #include "lvgl.h"
 #include <cstdio>
@@ -26,9 +27,18 @@ void write(FatDataFile &file, size_t from, size_t to) {
     for (size_t i = from; i < to; ++i) bytes[i - from] = pattern(i);
     TEST_ASSERT_TRUE(file.write(bytes.data(), bytes.size()));
 }
-void matches(const std::vector<uint8_t> &bytes) {
-    for (size_t i = 0; i < bytes.size(); ++i)
-        if (bytes[i] != pattern(i)) TEST_FAIL_MESSAGE("a byte the writer did not write");
+void matches(const std::vector<uint8_t> &bytes, const char *where = "") {
+    for (size_t i = 0; i < bytes.size(); ++i) {
+        if (bytes[i] == pattern(i)) continue;
+        char message[96];
+        std::snprintf(message, sizeof message, "byte %zu not the writer's (%s)", i, where);
+        TEST_FAIL_MESSAGE(message);
+    }
+}
+uint32_t heapUsed() {
+    openosc::MemorySnapshot heap;
+    TEST_ASSERT_TRUE(openosc::GuiHeap::read(heap));
+    return heap.used;
 }
 // A file written to Synced, synced, then to Total; its commit cut after `cut` NOR operations (-1: none).
 // The NOR operations the commit took.
@@ -60,6 +70,8 @@ void setUp() {
         test::format();
         formatted = test::nor.bytes;
     }
+    test::nor.restore(); // Whatever cut an earlier test left.
+    test::nor.torn = false;
 }
 void tearDown() {}
 
@@ -87,10 +99,10 @@ void test_a_cut_anywhere_in_the_commit_keeps_the_synced_bytes() {
             TEST_ASSERT_TRUE_MESSAGE(final != temporary, where); // One name, never both or none.
             if (final) {
                 TEST_ASSERT_EQUAL_UINT32_MESSAGE(Total, finished.size(), where);
-                matches(finished);
+                matches(finished, where);
             } else {
                 TEST_ASSERT_TRUE_MESSAGE(staged.size() >= Synced && staged.size() <= Total, where);
-                matches(staged);
+                matches(staged, where);
             }
         }
     }
@@ -102,7 +114,9 @@ void test_a_kept_temporary_has_every_byte_written() {
     {
         auto stack = test::mounted();
         FatDataFile file(stack->fs, true);
+        const uint32_t used = heapUsed();
         TEST_ASSERT_TRUE(file.begin(Layout::Logs, "DMM", "CSV", 0));
+        TEST_ASSERT_TRUE_MESSAGE(heapUsed() >= used + 4096, "no sector buffer: the tail would not wait in it");
         write(file, 0, 5000); // One sector and a tail the buffer holds.
         file.cancel(true);
         TEST_ASSERT_EQUAL(int(DataStatus::Ok), int(file.status()));

@@ -536,7 +536,7 @@ bool ApplicationController::streaming() {
 // saved ones. Once the storage answers, one notice asks for a restart, which mounts it with the whole
 // check; it waits for the UI and for no other notice on screen.
 void ApplicationController::retryStorage(uint32_t now, bool unused) {
-    if (unused && !streaming() && storageRetry_.due(now)) retryStorageStart(storageRetry_, nor_, fs_.device(), now);
+    if (unused && !streaming()) retryStorageStart(storageRetry_, nor_, fs_.device(), now);
     if (uiReady_ && storageRetry_.noticeDue() && !view_.toastShowing()) {
         storageRetry_.noticed();
         view_.notify(Tooltip::Critical, tr(TextId::MsgStorageBackRestart), now);

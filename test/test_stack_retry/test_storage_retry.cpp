@@ -77,8 +77,21 @@ void test_a_nor_back_with_a_failing_journal_stops_after_its_tries() {
     TEST_ASSERT_EQUAL_UINT(StorageRetry::JournalTries, tries);
 }
 
+// A call before the minute (or after the last try) starts nothing: the bound holds for any caller.
+void test_a_call_that_is_not_due_tries_nothing() {
+    test::nor.silent = true;
+    test::Stack stack;
+    StorageRetry retry;
+    retry.failed(0, stack.norReady);
+    test::nor.silent = false;
+    openosc::retryStorageStart(retry, stack.nor, stack.disk, Minute - 1);
+    TEST_ASSERT_FALSE(retry.norStarted());
+    TEST_ASSERT_TRUE(retry.due(Minute)); // Its minute still counts from the start.
+}
+
 int main(int, char **) {
     UNITY_BEGIN();
+    RUN_TEST(test_a_call_that_is_not_due_tries_nothing);
     RUN_TEST(test_a_nor_that_answers_later_brings_the_storage_back);
     RUN_TEST(test_a_failing_journal_is_tried_three_times_with_the_start);
     RUN_TEST(test_a_nor_back_with_a_failing_journal_stops_after_its_tries);
