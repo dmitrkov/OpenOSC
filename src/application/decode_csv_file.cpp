@@ -1,6 +1,6 @@
 #include "openosc/application/decode_csv_file.hpp"
+#include "openosc/data/spare_sector.hpp"
 #include "openosc/storage/directories.hpp"
-#include "openosc/storage/fat_write.hpp"
 #include "openosc/storage/layout.hpp"
 #include <cstdio>
 #include <new>
@@ -9,6 +9,7 @@ namespace openosc {
 namespace {
 alignas(DecodeCsvFile) __attribute__((section(".decode_workspace"))) unsigned char fileStorage[sizeof(DecodeCsvFile)];
 DecodeCsvFile *instance = nullptr;
+SpareSector sector; // Chunks of whole lines: whole sectors to FatFs (fork #26).
 } // namespace
 DecodeCsvFile &decodeCsvFile() {
     if (!instance) instance = new (fileStorage) DecodeCsvFile;
@@ -16,6 +17,7 @@ DecodeCsvFile &decodeCsvFile() {
 }
 bool DecodeCsvFile::fail(TextId message) {
     if (phase_ == Phase::Writing) { f_close(&file_); f_unlink(temporary_); }
+    sector.release();
     phase_ = Phase::Idle; complete_ = false; error_ = message;
     if (csv_) csv_->end(ticket_);
     csv_ = nullptr; ticket_ = 0;
@@ -55,6 +57,7 @@ void DecodeCsvFile::name() {
         if (result == FR_EXIST) continue; // An unfinished one of before: its number stays taken.
         if (result == FR_DENIED) { fail(TextId::CsvDecodeCsvDiskFull); return; }
         if (result != FR_OK) { fail(TextId::CsvCannotCreateDecodeFile); return; }
+        sector.take();
         phase_ = Phase::Writing;
         return;
     }
@@ -63,16 +66,18 @@ void DecodeCsvFile::write() {
     const size_t chunk = csv_->read(ticket_, buffer_, sizeof buffer_);
     if (!chunk) {
         if (!csv_->done(ticket_)) { fail(TextId::CsvDecodeCsvCancelled); return; } // Off, a new source: revoked.
-        const FRESULT synced = f_sync(&file_), closed = f_close(&file_);
+        const FRESULT tail = sector.flush(file_), synced = f_sync(&file_), closed = f_close(&file_);
+        sector.release();
         phase_ = Phase::Idle;
-        if (synced != FR_OK || closed != FR_OK) { f_unlink(temporary_); fail(TextId::CsvDecodeCsvSyncFailed); return; }
+        if (tail == FR_DENIED) { f_unlink(temporary_); fail(TextId::CsvDecodeCsvDiskFull); return; }
+        if (tail != FR_OK || synced != FR_OK || closed != FR_OK) { f_unlink(temporary_); fail(TextId::CsvDecodeCsvSyncFailed); return; }
         if (f_rename(temporary_, final_) != FR_OK) { f_unlink(temporary_); fail(TextId::CsvDecodeCsvFinalizeFailed); return; }
         csv_->end(ticket_); csv_ = nullptr; ticket_ = 0;
         complete_ = true;
         return;
     }
     UINT done = 0;
-    const FRESULT result = storage::writeLinked(file_, buffer_, UINT(chunk), done);
+    const FRESULT result = sector.write(file_, buffer_, UINT(chunk), done);
     if (result != FR_OK) { fail(TextId::CsvDecodeCsvWriteFailed); return; }
     if (done != chunk) { fail(TextId::CsvDecodeCsvDiskFull); return; } // FatFs: no cluster left.
     written_ += done;

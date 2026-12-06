@@ -2,8 +2,8 @@
 #include "openosc/acquisition/ranges.hpp"
 #include "openosc/generator/capabilities.hpp"
 #include "openosc/data/decimal.hpp"
+#include "openosc/data/spare_sector.hpp"
 #include "openosc/storage/directories.hpp"
-#include "openosc/storage/fat_write.hpp"
 #include "openosc/storage/layout.hpp"
 #include <cmath>
 #include <cstdio>
@@ -21,6 +21,7 @@ namespace {
 #endif
 alignas(BodeCsvFile) unsigned char fileStorage[sizeof(BodeCsvFile)] BODE_CSV_STORAGE;
 BodeCsvFile *instance = nullptr;
+SpareSector sector; // Chunks of whole lines: whole sectors to FatFs (fork #26). Outside full SRAM4.
 using Point = scope::BodePoint;
 constexpr struct { uint16_t flag; const char *name; } FlagNames[] = {
     {Point::ClipCh1, "clip_ch1"}, {Point::ClipCh2, "clip_ch2"}, {Point::WeakCh1, "weak_ch1"}, {Point::WeakCh2, "weak_ch2"},
@@ -84,6 +85,7 @@ private:
 };
 bool BodeCsvFile::fail(TextId message) {
     if (phase_ == Phase::Writing || phase_ == Phase::Finishing) { f_close(&file_); f_unlink(temporary_); }
+    sector.release();
     phase_ = Phase::Idle; saved_ = false; error_ = message;
     run_.points = nullptr;
     return false;
@@ -126,6 +128,7 @@ void BodeCsvFile::name() {
         if (result == FR_EXIST) continue; // An unfinished one of before: its number stays taken.
         if (result == FR_DENIED) { fail(TextId::CsvFraCsvDiskFull); return; }
         if (result != FR_OK) { fail(TextId::CsvCannotCreateFraFile); return; }
+        sector.take();
         phase_ = Phase::Writing;
         return;
     }
@@ -146,15 +149,17 @@ void BodeCsvFile::write() {
         return;
     }
     UINT done = 0;
-    const FRESULT result = storage::writeLinked(file_, buffer_, UINT(used), done);
+    const FRESULT result = sector.write(file_, buffer_, UINT(used), done);
     if (result != FR_OK) { fail(TextId::CsvFraCsvWriteFailed); return; }
     if (done != used) { fail(TextId::CsvFraCsvDiskFull); return; } // FatFs: no cluster left.
     written_ += done;
 }
 void BodeCsvFile::finish() {
-    const FRESULT synced = f_sync(&file_), closed = f_close(&file_);
+    const FRESULT tail = sector.flush(file_), synced = f_sync(&file_), closed = f_close(&file_);
+    sector.release();
     phase_ = Phase::Idle;
-    if (synced != FR_OK || closed != FR_OK) { f_unlink(temporary_); fail(TextId::CsvFraCsvSyncFailed); return; }
+    if (tail == FR_DENIED) { f_unlink(temporary_); fail(TextId::CsvFraCsvDiskFull); return; }
+    if (tail != FR_OK || synced != FR_OK || closed != FR_OK) { f_unlink(temporary_); fail(TextId::CsvFraCsvSyncFailed); return; }
     if (f_rename(temporary_, final_) != FR_OK) { f_unlink(temporary_); fail(TextId::CsvFraCsvFinalizeFailed); return; }
     run_.points = nullptr;
     saved_ = true;
