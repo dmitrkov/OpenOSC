@@ -17,6 +17,7 @@ struct RamNor {
     std::vector<uint8_t> bytes = std::vector<uint8_t>(Capacity, 0xff);
     int operationsLeft = -1; // -1: no cut.
     bool torn = false, cut = false; // cut: the power went (the operation that met it is the torn one).
+    bool silent = false; // The chip does not answer: its start and every read fail (the bus, not the data).
     unsigned erases = 0, operations = 0;
     uint32_t eraseMs = 0; // How long the driver measures an erase to take (its hook's `ms`).
     // True: the operation runs whole. False: the power is cut; `half` then says whether it runs half.
@@ -38,6 +39,7 @@ inline RamNor nor;
 
 namespace openosc {
 bool NorFlash::initialize() {
+    if (test::nor.silent) return fail("NOR NOT RESPONDING");
     geometry_ = {0xef4018, test::RamNor::Capacity, 256, 4096, true, false};
     error_ = nullptr;
     return true;
@@ -46,6 +48,7 @@ bool NorFlash::fail(const char* message) { error_ = message; return false; }
 bool NorFlash::ready(uint32_t) { return true; }
 bool NorFlash::restoreLegacyAddressing() { return true; }
 bool NorFlash::read(uint32_t address, void* data, size_t size) {
+    if (test::nor.silent) return fail("NOR NOT RESPONDING");
     if (address > geometry_.capacity || size > geometry_.capacity - address) return fail("NOR READ OUT OF RANGE");
     std::memcpy(data, &test::nor.bytes[address], size);
     return true;

@@ -536,20 +536,7 @@ bool ApplicationController::streaming() {
 // saved ones. Once the storage answers, one notice asks for a restart, which mounts it with the whole
 // check; it waits for the UI and for no other notice on screen.
 void ApplicationController::retryStorage(uint32_t now, bool unused) {
-    if (unused && !streaming() && storageRetry_.due(now)) {
-        storageRetry_.tried(now);
-        // Each step may wait out a NOR time out: progress between them, as the start does.
-        if (!storageRetry_.norStarted()) {
-            const bool started = nor_.initialize();
-            Watchdog::progress();
-            if (!started) return;
-            storageRetry_.norAnswered();
-        }
-        const bool ready = fs_.device().initialize(); // The journal may finish a cut write, as at a start.
-        Watchdog::progress();
-        if (!ready) { storageRetry_.journalFailed(); return; }
-        storageRetry_.recovered();
-    }
+    if (unused && !streaming() && storageRetry_.due(now)) retryStorageStart(storageRetry_, nor_, fs_.device(), now);
     if (uiReady_ && storageRetry_.noticeDue() && !view_.toastShowing()) {
         storageRetry_.noticed();
         view_.notify(Tooltip::Critical, tr(TextId::MsgStorageBackRestart), now);

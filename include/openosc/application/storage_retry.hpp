@@ -35,4 +35,10 @@ private:
     uint8_t journalFailures_ = 0;
     uint32_t triedAt_ = 0;
 };
+
+class NorFlash;
+class BlockDevice;
+// One try, when `retry` is due: the NOR's start unless it finished, then the disk's (its journal may
+// finish a cut write, as at a start). The volume is not mounted.
+void retryStorageStart(StorageRetry& retry, NorFlash& nor, BlockDevice& disk, uint32_t now);
 } // namespace openosc
