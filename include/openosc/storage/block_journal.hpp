@@ -17,7 +17,11 @@ public:
     explicit BlockJournal(NorFlash& nor) : nor_(nor) {}
     bool supported() const;
     bool open(uint8_t* scratch);
-    bool prepareFormat();
+    // FORMAT (fork #34): disarm() at its start stops the journal in RAM only; markFormat(), right before
+    // the first block of the new volume reaches the NOR, replaces the old volume's marker with the
+    // format's (a start then reports "FORMAT INTERRUPTED"). A cut before it keeps the old volume.
+    void disarm();
+    bool markFormat();
     bool enable();
     bool write(uint32_t target, const uint8_t* data);
     bool writeBoot(const uint8_t* data);

@@ -257,7 +257,8 @@ void test_an_interrupted_format_is_still_reported() {
         NorFlash nor;
         nor.initialize();
         BlockJournal journal(nor);
-        TEST_ASSERT_TRUE(journal.prepareFormat());
+        journal.disarm();
+        TEST_ASSERT_TRUE(journal.markFormat());
     }
     bool active = true;
     const char *error = nullptr;
