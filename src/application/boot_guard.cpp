@@ -9,12 +9,22 @@
 
 namespace openosc {
 namespace {
-// The only contents the guard writes; anything else is not a valid guard file (Pending).
+// The only contents the guard writes; anything else is not a valid guard file (Pending). One length, the
+// shorter ones padded with spaces: each state then rewrites the file in place (fork #26, NOR wear; was
+// a whole JsonFiles::write, two of them a start on 360 MHz).
 constexpr const char Starting[] = "{\"profile\":2,\"state\":\"starting\"}";
-constexpr const char Confirmed[] = "{\"profile\":2,\"state\":\"ok\"}";
-constexpr const char Stopped[] = "{\"profile\":2,\"state\":\"stopped\"}";
+constexpr const char Confirmed[] = "{\"profile\":2,\"state\":\"ok\"}      ";
+constexpr const char Stopped[] = "{\"profile\":2,\"state\":\"stopped\"} ";
+static_assert(sizeof Confirmed == sizeof Starting && sizeof Stopped == sizeof Starting, "The guard's states rewrite in place");
 static_assert(OverclockedRunMode == 2, "The guard file names profile 2");
-bool equal(const char *json, size_t bytes, const char *text) { return bytes == std::strlen(text) && !std::memcmp(json, text, bytes); }
+// A file an older build wrote has no padding: the text up to its `}` decides, spaces after it are ignored.
+bool equal(const char *json, size_t bytes, const char *text) {
+    const size_t length = std::strchr(text, '}') - text + 1;
+    if (bytes < length || std::memcmp(json, text, length)) return false;
+    for (size_t i = length; i < bytes; ++i)
+        if (json[i] != ' ') return false;
+    return true;
+}
 } // namespace
 
 // Read only (JsonFiles::read): unlike the theme and calibration profiles, nothing is archived.
@@ -47,9 +57,13 @@ bool BootGuard::read(const char *path, const char *previous, State &state) {
 }
 // The older pair in SETTINGS is left as it is: no erase there, and an older build started again finds
 // the state it last wrote.
+// In place when the file is there at the states' length; else (the first time, an older build's file)
+// the atomic writer, after which it is.
 bool BootGuard::write(const char *text) {
+    const size_t bytes = std::strlen(text);
     return fs_.mounted() && storage::ensureDirectory(storage::Layout::Boot) == FR_OK &&
-           JsonFiles::write(storage::Layout::BootGuardFile, text, std::strlen(text));
+           (JsonFiles::overwrite(storage::Layout::BootGuardFile, text, bytes) ||
+            JsonFiles::write(storage::Layout::BootGuardFile, text, bytes));
 }
 bool BootGuard::arm() { return write(Starting); }
 bool BootGuard::confirm() { return write(Confirmed); }
