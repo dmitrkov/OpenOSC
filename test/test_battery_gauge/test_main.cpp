@@ -400,15 +400,22 @@ void test_companion_ignores_trim() {
         TEST_ASSERT_FALSE(gauge.state().companionLow);
     }
 }
-// Charging ends it at once, and a flat cell on precharge never makes it.
-void test_charging_clears_companion() {
+// Unlike the low verdict, charging neither ends nor prevents it: the companion hangs on the cell, and a flat
+// cell on precharge cannot power it (also with PC9 stuck high on battery, GitHub #23).
+void test_charging_keeps_companion_verdict() {
     auto gauge = onBattery();
     feed(gauge, BatteryGauge::CompanionMv - 50, BatteryGauge::LowWindows);
     TEST_ASSERT_TRUE(gauge.state().companionLow);
     pins(gauge, true, false);
-    TEST_ASSERT_FALSE(gauge.state().companionLow);
-    feed(gauge, 3200, 10);
-    TEST_ASSERT_FALSE(gauge.state().companionLow);
+    feed(gauge, BatteryGauge::CompanionMv - 50, 1);
+    TEST_ASSERT_TRUE(gauge.state().companionLow);
+    TEST_ASSERT_FALSE(gauge.state().low);
+    BatteryGauge charging;
+    pins(charging, true, false);
+    feed(charging, 3200, BatteryGauge::LowWindows);
+    TEST_ASSERT_TRUE(charging.state().companionLow);
+    feed(charging, BatteryGauge::CompanionMv + BatteryGauge::CompanionHysteresisMv, BatteryGauge::LowWindows);
+    TEST_ASSERT_FALSE(charging.state().companionLow);
 }
 // PC9 high with no cell on PC4 (USB only): no verdict.
 void test_no_cell_never_companion_low() {
@@ -451,7 +458,7 @@ int main() {
     RUN_TEST(test_companion_start_sag_ignored);
     RUN_TEST(test_companion_clears_past_its_hysteresis);
     RUN_TEST(test_companion_ignores_trim);
-    RUN_TEST(test_charging_clears_companion);
+    RUN_TEST(test_charging_keeps_companion_verdict);
     RUN_TEST(test_no_cell_never_companion_low);
     return UNITY_END();
 }
