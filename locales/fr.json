@@ -320,6 +320,7 @@
             "full": "{time}  moy {value}  OL"
         },
         "msg_low_battery_power_off_in_20_seconds": "Batterie faible : arrêt dans 20 secondes",
+        "msg_supply_dip_battery_mv": "Chute de tension (PVD) : batterie {millivolts} mV",
         "msg_idle_power_off_in_20_seconds": "Inactivité : arrêt dans 20 secondes",
         "msg_screenshot_usb_screen_transfer_in_progress": "Capture écran : transfert écran USB en cours",
         "msg_screenshot_acquisition_busy": "Capture écran : acquisition occupée",

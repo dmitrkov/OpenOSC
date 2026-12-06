@@ -34,6 +34,11 @@ bool ApplicationController::measurementActivity() {
 bool ApplicationController::servicePower(uint32_t keys,uint32_t now,bool measured) {
     battery_.poll(now);
     if (uiReady_) { view_.batteryDisplay(prefs_.batteryDisplay); view_.battery(battery_.state()); }
+    if (battery_.takeSupplyDip() && uiReady_) {
+        char text[64];
+        i18n::format<TextId::MsgSupplyDipBatteryMv>(text, sizeof text, i18n::Integer(long(battery_.state().millivolts)));
+        view_.notify(Tooltip::Critical, text, now);
+    }
     // The idle level the key was pressed under, before its activity restores the working brightness.
     const bool wake=keys && prefs_.idle.wakeTakesKey(dimmed_,prefs_.brightness);
     if (keys) idle_.activity(now);

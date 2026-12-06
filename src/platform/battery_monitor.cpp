@@ -12,6 +12,9 @@ bool BatteryMonitor::initialize() {
     GPIO_InitTypeDef gpio{}; // GPIOC is clocked by Board::initialize.
     gpio.Pin=ExternalMask|ChargeMask; gpio.Mode=GPIO_MODE_INPUT; gpio.Pull=GPIO_NOPULL;
     HAL_GPIO_Init(GPIOC,&gpio); // Status lines always remain inputs.
+    // PVD on VDD, the MCU's 3.3 V rail (not the cell): level 6, 2.85 V (stm32h7xx_hal_pwr.h, PWR_PVDLEVEL_6).
+    // Polled as PWR_CSR1.PVDO; its EXTI line and NVIC interrupt stay off.
+    MODIFY_REG(PWR->CR1,PWR_CR1_PLS,PWR_CR1_PLS_LEV6|PWR_CR1_PVDEN);
     RCC_PeriphCLKInitTypeDef clock{};
     clock.PeriphClockSelection=RCC_PERIPHCLK_ADC|RCC_PERIPHCLK_CKPER;
     clock.CkperClockSelection=RCC_CLKPSOURCE_HSI;
@@ -56,6 +59,9 @@ void BatteryMonitor::poll(uint32_t now) {
     next_=now+100;
     const uint32_t pins=GPIOC->IDR;
     gauge_.digital(pins&ExternalMask,pins&ChargeMask);
+    const bool supplyLow=PWR->CSR1&PWR_CSR1_PVDO;
+    if (supplyLow && !supplyLow_) supplyDip_=true;
+    supplyLow_=supplyLow;
     // PC9 can stay high after unplugging USB. Keep the PC4 measurement running in either state.
     if (ready_ && HAL_ADC_Start(&adc_)==HAL_OK) {
         pending_=true; started_=now;

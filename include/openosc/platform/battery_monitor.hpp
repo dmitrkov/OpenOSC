@@ -12,10 +12,13 @@ public:
     const power::BatteryState &state() const { return gauge_.state(); }
     bool externalKnown() const { return gauge_.externalKnown(); } // BatteryGauge::externalKnown.
     void trim(int gainPermille, int offsetMv) { gauge_.trim(gainPermille, offsetMv); } // Display only (BatteryGauge::trim).
+    // VDD went under the PVD level since the last call (fork #21: shown only, no decision yet).
+    bool takeSupplyDip() { const bool dip=supplyDip_; supplyDip_=false; return dip; }
 private:
     ADC_HandleTypeDef adc_{};
     power::BatteryGauge gauge_;
     uint32_t next_=0,started_=0;
     bool ready_=false,pending_=false;
+    bool supplyLow_=false,supplyDip_=false;
 };
 } // namespace openosc
