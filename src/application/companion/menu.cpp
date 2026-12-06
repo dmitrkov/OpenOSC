@@ -163,8 +163,8 @@ public:
         if (item == Ble) return bool(status.flags & Flag::Ble);
         if (item == Tcp) return bool(status.flags & Flag::Tcp);
         if (item == Development) return status.developmentEnabled;
-        if (item == AwakeCharging) return bool(status.idle & companion::IdleAwakeCharging);
-        if (item == Idle) for (unsigned i = 0; i < options(row); ++i) if (companion::IdleMinutes[i] == companion::idleMinutes(status.idle)) return i;
+        if (item == AwakeCharging) return bool(idle() & companion::IdleAwakeCharging);
+        if (item == Idle) for (unsigned i = 0; i < options(row); ++i) if (companion::IdleMinutes[i] == companion::idleMinutes(idle())) return i;
         return 0;
     }
     void optionName(unsigned row, unsigned index, char *out, size_t size) const override {
@@ -182,14 +182,26 @@ public:
         if (index >= options(row)) return false;
         switch (mainRow(row)) {
         case Wifi: return link().set(Command::Mode, uint8_t(WifiModes[index]));
-        case Idle: return link().set(Command::Idle, companion::idleWith(link().status().idle, companion::IdleMinutes[index], UINT8_MAX));
-        case AwakeCharging: return link().set(Command::Idle, companion::idleWith(link().status().idle, UINT8_MAX, index));
+        case Idle: return setIdle(companion::idleWith(idle(), companion::IdleMinutes[index], UINT8_MAX));
+        case AwakeCharging: return setIdle(companion::idleWith(idle(), UINT8_MAX, index));
         case TxPower: return link().set(Command::WifiPower, companion::WifiPowerLevels[index].quarters);
         case Tcp: return link().set(Command::Tcp, index);
         case Ble: return link().set(Command::Bluetooth, index);
         case Development: return showDevelopment_ && link().set(Command::DevelopmentMode, index);
         default: return false;
         }
+    }
+    // The idle byte (minutes and "Stay awake while charging" share it): the one sent last until a Status
+    // brings it back, so a change of the other row soon after does not build on the older value.
+    uint8_t idle() const {
+        const auto shown = link().status().idle;
+        return idleSentAt_ && shown != idleSent_ && uint32_t(now - idleSentAt_) < IdleConfirmMs ? idleSent_ : shown;
+    }
+    bool setIdle(uint8_t value) {
+        if (!link().set(Command::Idle, value)) return false;
+        idleSent_ = value;
+        idleSentAt_ = now | 1; // Never 0: 0 means nothing sent.
+        return true;
     }
     void clearPassword() { keyboard.clear(); }
     ui::Keyboard keyboard; // The Wi-Fi password as typed (Page::Password).
@@ -201,6 +213,9 @@ public:
     unsigned rendered = 0;
 
 private:
+    static constexpr uint32_t IdleConfirmMs = 2000; // Statuses every ~0.55 s: a few chances to bring it back.
+    uint8_t idleSent_ = 0;
+    uint32_t idleSentAt_ = 0;
     const bool showDevelopment_ = companion::Uart::debugAllowed();
 };
 CompanionRows &rows() {

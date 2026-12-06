@@ -149,10 +149,14 @@ esp_err_t Portal::serve(httpd_req_t *req) {
                 (!*command.password || std::strlen(command.password) >= MinPasswordBytes);
     } else if (!std::strcmp(req->uri, "/services")) {
         command.action = PortalRequest::Action::Services;
+        // "charging" (fork #14) is absent from a page opened before the update: keep the current flag.
+        char charging[11];
+        const bool chargingSent = field(form, "charging", charging, sizeof charging);
+        d = UINT8_MAX;
         valid = number(form, "tcp", a, UINT8_MAX) && (a <= 1 || a == UINT8_MAX) &&
                 number(form, "ble", b, UINT8_MAX) && (b <= 1 || b == UINT8_MAX) &&
                 number(form, "idle", c, UINT8_MAX) && (c == UINT8_MAX || (idleValid(c) && idleMinutes(c) == c)) &&
-                number(form, "charging", d, UINT8_MAX) && (d <= 1 || d == UINT8_MAX);
+                (!chargingSent || (number(form, "charging", d, UINT8_MAX) && (d <= 1 || d == UINT8_MAX)));
         command.tcp = a; command.ble = b; command.idle = c; command.charging = d;
     } else if (!std::strcmp(req->uri, "/tx-power")) {
         command.action = PortalRequest::Action::WifiPower;
