@@ -119,9 +119,10 @@ The Wireless Module can send each new file the instrument writes: screenshots (`
 
 1. Put the module in **Station** mode and open `http://openosc.local/#services` from your local network.
 2. Under **Send new files**, enter one or both destinations:
-   - **Telegram**: the bot token from BotFather and the chat ID (a number, or `@channel` for a public channel). The module calls the bot's `sendDocument` method. Each file arrives as a document, with its name as the caption.
+   - **Telegram**: the bot token from BotFather and the chat ID (a number, or `@channel` for a public channel). The module calls the bot's `sendDocument` method. Each file arrives as a document, with its name as the caption. **First open the chat with the bot and send `/start`**: Telegram does not let a bot write to a person first and answers 403 until then. To find the chat ID, send the bot a message and open `https://api.telegram.org/bot<token>/getUpdates`: it is `"chat":{"id":...}`. For a channel, add the bot as an administrator.
    - **Webhook**: an `http://` or `https://` URL, for example a Home Assistant or n8n webhook, and an optional token. The module sends a `multipart/form-data` POST with the file in the `file` field and the module's network name in the `device` field. With a token, the request has the `Authorization: Bearer <token>` header. Use `https://` when the token must not cross the network in clear text.
 3. Set the **Size limit** (default 1024 KB) and select **Save sending** with **Send new files** set to **On**.
+4. Take one screenshot and check that it arrives, or that the web page shows it under **Last sent**. A file a destination refuses (403 before `/start`, 400 for a wrong chat ID, 401 for a wrong token) is skipped and is not sent again: check the settings before relying on them.
 
 The tokens and the webhook URL stay in the module and are never shown again. An empty field keeps the saved value. Use **Remove Telegram** or **Remove webhook** to delete one.
 
