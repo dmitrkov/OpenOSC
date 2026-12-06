@@ -27,8 +27,6 @@ private:
     lv_display_t* display_ = nullptr;
     const uint16_t* front_ = nullptr;
     uint32_t flushes_ = 0;
-    uint32_t bootShownAt_ = 0;
-    bool bootShowing_ = false;
     bool waking_ = false; // Switched on, the LTDC restart has not succeeded yet.
     FrameFlip flip_; // On the LTDC (lvgl_display.cpp).
 };

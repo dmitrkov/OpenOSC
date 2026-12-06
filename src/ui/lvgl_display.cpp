@@ -1,6 +1,5 @@
 #include "openosc/ui/lvgl_display.hpp"
 #include "openosc/platform/board.hpp"
-#include "openosc/display/boot_splash.hpp"
 #include "openosc/display/display.hpp"
 #include "openosc/platform/power.hpp"
 #include "openosc/platform/cooperative_service.hpp"
@@ -41,31 +40,15 @@ extern "C" void openosc_dma2d_reset(void) {
     resetRenderer();
     shareBus();
 }
+// No splash of our own: the second stage's logo in buffer 0 stays until LVGL's first screen.
 bool LvglDisplay::showBootSplash(bool inherited) {
-    if (!inherited) {
-        if (!Display{}.initialize(true)) return false;
-    } else {
-        // The second stage still owns buffer 0. Draw the complete screen in buffer 1 first.
-        boot_splash::draw(framebuffers[1]);
-        ltdc.show(framebuffers[1], false);
-        const auto since = Board::milliseconds();
-        while (ltdc.reloading()) {
-            if (Board::milliseconds() - since >= FrameFlip::TimeoutMs) {
-                if (!ltdc.restart(framebuffers[1])) return false;
-                break;
-            }
-            Board::service();
-        }
-    }
-    bootShownAt_ = Board::milliseconds();
-    bootShowing_ = true;
-    return true;
+    return inherited || Display{}.initialize(false);
 }
 bool LvglDisplay::initialize() {
     resetRenderer();
     Display panel;
     const bool secondIsFront = Display::scanningBootBuffer(uint32_t(reinterpret_cast<uintptr_t>(framebuffers[1])));
-    if (!secondIsFront && !Display::scanningBootBuffer() && !panel.initialize(true)) return false;
+    if (!secondIsFront && !Display::scanningBootBuffer() && !panel.initialize(false)) return false;
     auto *front = framebuffers[secondIsFront ? 1 : 0];
     auto *back = framebuffers[secondIsFront ? 0 : 1];
     std::memset(back, 0, sizeof framebuffers[0]);
@@ -102,11 +85,6 @@ void LvglDisplay::adopt(const void *shown) {
     lv_display_flush_ready(display_);
 }
 void LvglDisplay::render() {
-    // Keep the credits visible while the application starts its normal services.
-    if (bootShowing_) {
-        if (Board::milliseconds() - bootShownAt_ < 950) return;
-        bootShowing_ = false;
-    }
     if (waking_) resume();
     if (complete(Board::milliseconds())) lv_timer_handler(); // Not while the panel still shows the back buffer.
 }
