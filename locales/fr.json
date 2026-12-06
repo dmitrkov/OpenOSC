@@ -1158,6 +1158,7 @@
         "companion_wifi_scpi": "SCPI Wi-Fi",
         "companion_bluetooth": "Bluetooth LE",
         "companion_sleep_idle": "Veille si inactif",
+        "companion_awake_charging": "Pas de veille en charge",
         "companion_sync_time": "Synchroniser heure",
         "companion_utc": "UTC",
         "companion_network": "Réseau",

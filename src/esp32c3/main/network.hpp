@@ -13,7 +13,7 @@
 namespace openosc::companion {
 struct PortalRequest {
     enum class Action : uint8_t { Join, Mode, Services, Time, WifiPower, ApPassword, Development, StartSwd } action{};
-    uint8_t mode = 0, ble = 0, tcp = 0, idle = 0, power = 0;
+    uint8_t mode = 0, ble = 0, tcp = 0, idle = 0, charging = 0, power = 0;
     uint32_t epoch = 0;
     char ssid[SsidBytes + 1]{};
     char password[PasswordBytes + 1]{};

@@ -132,7 +132,7 @@ public:
                     sleepTimer.activity(now);
                 }
                 if (network_.developmentEnabled()) sleepTimer.stayAwake(now);
-                else sleepTimer.poll(now, network_.idle(), network_.apHasClients() || bluetooth_.connected() ||
+                else sleepTimer.poll(now, idleMinutes(network_.idle()), network_.apHasClients() || bluetooth_.connected() ||
                                      portal_.hasClients() || portal_.updating() || files_.active() || bridge_.session() ||
                                      (linked && network_.mode() == Mode::Station && remote_.enabled()));
                 if (!sleepTimer.pending() && reply_.data[0] == uint8_t(Result::Sleeping)) haveReply_ = false;
@@ -273,7 +273,8 @@ private:
         {
             SwdService service(bridge_, milliseconds());
             if (checkReadoutProtection && !service.readoutUnprotected()) return false;
-            const uint32_t timeout = (network_.idle() ? network_.idle() : 5u) * 60000u;
+            const uint8_t minutes = idleMinutes(network_.idle());
+            const uint32_t timeout = (minutes ? minutes : 5u) * 60000u;
             remote_.poll(false);
             portal_.stop();
             bluetooth_.disconnect();
@@ -383,7 +384,8 @@ private:
         case PortalRequest::Action::Services:
             if (request.ble != UINT8_MAX) bluetooth_.enable(request.ble, network_.name(), network_.passkey());
             if (request.tcp != UINT8_MAX) network_.setTcp(request.tcp);
-            if (request.idle != UINT8_MAX) network_.setIdle(request.idle);
+            if (request.idle != UINT8_MAX || request.charging != UINT8_MAX)
+                network_.setIdle(idleWith(network_.idle(), request.idle, request.charging));
             break;
         case PortalRequest::Action::Time: Network::setUtc(request.epoch); break;
         case PortalRequest::Action::WifiPower: network_.setWifiPower(request.power); break;

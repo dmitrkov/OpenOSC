@@ -656,6 +656,22 @@ int main(int argc, char **argv) {
         begin("connect-phone-off");
         view.connectPhone("", "", nullptr, "");
         shot(display);
+        // The Wireless Module's idle rows (fork #14): "Stay awake while charging" beside its value.
+        begin("companion-idle-rows");
+        struct IdleRows final : ui::PropertyList {
+            const char *title() const override { return tr(TextId::MsgWirelessModule); }
+            unsigned count() const override { return 2; }
+            ui::PropertyKind kind(unsigned row) const override { return row ? ui::PropertyKind::Toggle : ui::PropertyKind::Choice; }
+            TextId nameId(unsigned row) const override { return row ? TextId::CompanionAwakeCharging : TextId::CompanionSleepIdle; }
+            unsigned options(unsigned) const override { return 2; }
+            unsigned option(unsigned) const override { return 1; }
+            void optionName(unsigned row, unsigned index, char *out, size_t size) const override {
+                if (row) i18n::copy(out, size, index ? TextId::On : TextId::Off);
+                else std::snprintf(out, size, "15 min");
+            }
+        } idleRows;
+        view.properties(idleRows, 1);
+        shot(display);
         view.counter(false, "");
         fresh();
         view.measurement(state);
