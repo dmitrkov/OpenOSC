@@ -7,6 +7,7 @@
 #include "nor_stack.hpp"
 #include "openosc/data/fat_file.hpp"
 #include "openosc/data/memory.hpp"
+#include "openosc/storage/directories.hpp"
 #include "openosc/storage/layout.hpp"
 #include "lvgl.h"
 #include <cstdio>
@@ -128,11 +129,42 @@ void test_a_kept_temporary_has_every_byte_written() {
     matches(bytes);
 }
 
+// A new file takes the highest number in the folder plus one (fork #29): a deleted number is not taken
+// again, a file of another extension and the .TMP of a cut write count too.
+void test_a_new_file_takes_the_highest_number_plus_one() {
+    test::nor.bytes = formatted;
+    auto stack = test::mounted();
+    TEST_ASSERT_EQUAL(FR_OK, openosc::storage::ensureDirectory(Layout::Logs));
+    for (const char *path : {"/openosc/LOGS/DMM00002.CSV", "/openosc/LOGS/DMM00006.TXT", "/openosc/LOGS/SES00040.CSV"})
+        TEST_ASSERT_TRUE_MESSAGE(test::writeFile(path, "x", 1), path);
+    FatDataFile file(stack->fs);
+    TEST_ASSERT_TRUE(file.begin(Layout::Logs, "DMM", "CSV", 0));
+    TEST_ASSERT_EQUAL_STRING("/openosc/LOGS/DMM00007.CSV", file.path()); // Not the free DMM00001.
+    file.cancel(true); // DMM00007.TMP stays, as after a cut.
+    TEST_ASSERT_TRUE(file.begin(Layout::Logs, "DMM", "CSV", 0));
+    TEST_ASSERT_EQUAL_STRING("/openosc/LOGS/DMM00008.CSV", file.path());
+    file.cancel();
+}
+// After the last number the next one starts from 1 again, the first free one.
+void test_after_the_last_number_the_first_free_one() {
+    test::nor.bytes = formatted;
+    auto stack = test::mounted();
+    TEST_ASSERT_EQUAL(FR_OK, openosc::storage::ensureDirectory(Layout::Logs));
+    for (const char *path : {"/openosc/LOGS/DMM00001.CSV", "/openosc/LOGS/DMM99999.CSV"})
+        TEST_ASSERT_TRUE_MESSAGE(test::writeFile(path, "x", 1), path);
+    FatDataFile file(stack->fs);
+    TEST_ASSERT_TRUE(file.begin(Layout::Logs, "DMM", "CSV", 0));
+    TEST_ASSERT_EQUAL_STRING("/openosc/LOGS/DMM00002.CSV", file.path());
+    file.cancel();
+}
+
 int main(int, char **) {
     lv_init(); // The heap the file spares its sector buffer from (GuiHeap::spare).
     UNITY_BEGIN();
     RUN_TEST(test_a_commit_publishes_the_whole_file);
     RUN_TEST(test_a_cut_anywhere_in_the_commit_keeps_the_synced_bytes);
     RUN_TEST(test_a_kept_temporary_has_every_byte_written);
+    RUN_TEST(test_a_new_file_takes_the_highest_number_plus_one);
+    RUN_TEST(test_after_the_last_number_the_first_free_one);
     return UNITY_END();
 }
