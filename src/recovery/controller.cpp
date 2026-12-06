@@ -32,6 +32,7 @@ namespace openosc {
         const uint32_t key = Keypad::pressed();
         if (key) onKey(key);
         serviceFormat();
+        if (storageReady_) disk_.serviceWear(); // The erase log folded while the disk is not the host's (fork #27).
         boot_diagnostics.action = uint32_t(state_) | (uint32_t(action_) << 8);
     }
 }
@@ -57,8 +58,12 @@ void RecoveryController::message(const char* title, const char* detail) {
 void RecoveryController::showMain() {
     const char* status = disk_.error();
     if (storageReady_) {
-        // Not the protected format (fork #25): FORMAT gives it the journal.
+        // A worn NOR (fork #27, read before the USB disk takes the volume); else not the protected format
+        // (fork #25): FORMAT gives it the journal.
+        NorWear::Summary wear;
+        const bool worn = disk_.wear(wear) && wear.warning();
         status = !fs_.unmount() || !usb_.start() ? "USB DISK START FAILED"
+               : worn ? "NOR WORN: BACK UP, PLAN A NEW CHIP"
                : disk_.unprotected() ? "USB DISK AVAILABLE, NOT PROTECTED" : "USB DISK AVAILABLE";
     }
     state_ = State::Main;

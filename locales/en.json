@@ -342,6 +342,21 @@
         "storage_mount_failed": "FAT mount failed ({code})",
         "storage_layout_failed": "Cannot prepare folders ({code})",
         "storage_not_protected": "Not protected: FORMAT in Recovery",
+        "storage_wear": {
+            "full": "Wear: {count} ({percent}%) @{block}",
+            "args": [
+                "count",
+                "percent",
+                "block"
+            ]
+        },
+        "storage_wear_errors": {
+            "full": "NOR errors: {count}, wear {percent}%",
+            "args": [
+                "count",
+                "percent"
+            ]
+        },
         "storage_free_failed": "Cannot read free space ({code})",
         "storage_full": "Storage full",
         "storage_free": "Free: {size} KiB",
@@ -612,6 +627,7 @@
         "msg_storage_full_settings_will_not_save": "Storage full: settings will not save",
         "msg_saved_at_power_off": "Saved at power-off",
         "msg_saves_when_settings_closes": "Saves when Settings closes",
+        "msg_nor_wearing_out": "Flash wearing out: back up data, plan a replacement",
         "msg_reference_needs_a_completed_frame": "Reference needs a completed frame",
         "msg_xy_needs_ch1_ch2_enabled_and_visible": "XY needs CH1 + CH2 enabled and visible",
         "msg_reference_needs_a_visible_y_t_channel": "Reference needs a visible Y-T channel",

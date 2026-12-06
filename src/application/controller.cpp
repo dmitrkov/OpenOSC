@@ -78,6 +78,8 @@ void ApplicationController::serviceMcuTemperature(uint32_t now) {
         view_.notify(Tooltip::Critical, text, Board::milliseconds());
     }
     else if (boot_diagnostics.error==4) view_.notify(Tooltip::Critical, tr(TextId::MsgHighUnavailableNormalActive),Board::milliseconds());
+    else if (NorWear::Summary wear; fs_.mounted() && fs_.device().wear(wear) && wear.warning()) // fork #27, each start.
+        view_.notify(Tooltip::Critical, tr(TextId::MsgNorWearingOut), Board::milliseconds());
 }
 [[noreturn]] void ApplicationController::run() {
     prefs_ = preferences_.values();

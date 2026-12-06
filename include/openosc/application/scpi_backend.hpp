@@ -78,6 +78,7 @@ public:
     bool wirelessStatus(char *out, size_t size) const override;
     companion::SignalLevels wirelessSignals() const override;
     bool memory(MemorySnapshot &) const override;
+    bool norWear(NorWear::Summary &) override;
     size_t stalls(char *out, size_t size) const override;
     size_t bootTimes(char *out, size_t size) const override;
     size_t meterPacket(const uint8_t *&data) const override;

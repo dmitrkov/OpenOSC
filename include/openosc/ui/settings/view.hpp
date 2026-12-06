@@ -1,5 +1,6 @@
 #pragma once
 #include "openosc/settings/preferences.hpp"
+#include "openosc/storage/nor_wear.hpp"
 #include "openosc/ui/components/elements.hpp"
 #include "openosc/ui/settings/menu.hpp"
 #include "openosc/ui/components/menu_content.hpp"
@@ -13,6 +14,8 @@ struct DeviceInfo {
     unsigned storageResult = 0, layoutResult = 0;
     const char *norError = nullptr;
     bool unprotected = false; // Mounted without the NOR journal: a cut can tear a block (fork #25).
+    bool wearKnown = false;   // The NOR's erase counts (fork #27), on the protected volume.
+    NorWear::Summary wear{};
 };
 namespace ui {
 class SettingsView {

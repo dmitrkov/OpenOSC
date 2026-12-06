@@ -7,6 +7,7 @@
 #include "openosc/measurement/dmm/session.hpp"
 #include "openosc/instrument/mode.hpp"
 #include "openosc/data/memory.hpp"
+#include "openosc/storage/nor_wear.hpp"
 #include "openosc/decode/settings.hpp"
 #include "openosc/data/performance.hpp"
 #include "openosc/platform/idle_policy.hpp"
@@ -164,6 +165,8 @@ public:
     virtual bool interleaveAuto() { return false; }
     // The GUI heap, read now (a pool walk); false while there is none to read.
     virtual bool memory(MemorySnapshot &) const { return false; }
+    // SYST:NOR?: the NOR's erase counts (fork #27); false while none are counted (not the protected volume).
+    virtual bool norWear(NorWear::Summary &) { return false; }
     // SYST:STALl?: long main-loop passes and Auto frame gaps (StallLog::text).
     virtual size_t stalls(char *out, size_t size) const { if (size) *out = 0; return 0; }
     static constexpr size_t BootTextBytes = 256; // SYST:BOOT?'s reply buffer.

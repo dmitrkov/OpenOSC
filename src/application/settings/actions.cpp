@@ -85,6 +85,7 @@ void ApplicationController::settingsAction(ui::SettingsAction action, uint32_t n
                          fs_.mounted(), unsigned(fs_.result()), unsigned(fs_.layoutResult()),
                          fs_.result() == FR_NOT_READY ? nor_.error() : nullptr,
                          fs_.mounted() && fs_.device().unprotected()};
+        settingsInfo_.wearKnown = fs_.mounted() && fs_.device().wear(settingsInfo_.wear); // Exact: a brief NOR read.
         break;
     case ui::SettingsAction::Recovery: recoveryFromSettings(now); break;
     case ui::SettingsAction::Restart: confirmShutdown(ShutdownAction::Restart); break;

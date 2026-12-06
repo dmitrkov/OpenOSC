@@ -69,6 +69,16 @@ bool Engine::common(const Command &c) {
         else reply("1,%lu,%lu,%lu,%lu,%lu,%u",static_cast<unsigned long>(m.total),static_cast<unsigned long>(m.used),
                    static_cast<unsigned long>(m.peak),static_cast<unsigned long>(m.free),
                    static_cast<unsigned long>(m.largestFree),unsigned(m.fragmentationPct));
+    } else if (match("SYSTem:NOR")) {
+        // valid,max_erases,block,percent,total,errors,slowest_ms,lost: the NOR's erase counts (fork #27),
+        // counted since OpenOSC counts them, lower bounds; `block` the most worn one (4 KiB from 0). Not
+        // counted (not the protected volume): 0 and NAN.
+        NorWear::Summary w;
+        if (!c.query || *c.argument) error(-108,c.query);
+        else if (!backend_.norWear(w)) reply("0,NAN,NAN,NAN,NAN,NAN,NAN,NAN");
+        else reply("1,%lu,%lu,%lu,%lu,%lu,%lu,%lu",static_cast<unsigned long>(w.maxErases),static_cast<unsigned long>(w.block),
+                   static_cast<unsigned long>(w.percent()),static_cast<unsigned long>(w.total),static_cast<unsigned long>(w.errors),
+                   static_cast<unsigned long>(w.slowestMs),static_cast<unsigned long>(w.lost));
     } else if (match("DISPlay:DATA") || match("HCOPy:DATA")) {
         if (!c.query || *c.argument) error(-108,c.query);
         else if (endScreen(), !(screenTicket_ = backend_.screenCapture())) error(-200,true);

@@ -38,12 +38,21 @@ void SettingsView::information(const SettingsMenu &menu, const DeviceInfo &info)
         i18n::format<TextId::StorageFree>(value, sizeof value, i18n::Integer(long(info.freeBytes / 1024)));
     }
     text(value, 12, 128);
-    int y = 152;
+    // The page's last line: the folders' failure first; else the unprotected notice (fork #25), or on the
+    // protected volume the NOR wear (fork #27): the most worn block's erases, their share of the rating and
+    // its number, or the errors with the share.
+    constexpr int y = 152;
     if (info.layoutResult) {
         i18n::format<TextId::StorageLayoutFailed>(value, sizeof value, i18n::Integer(info.layoutResult));
         text(value, 12, y);
-        y += 24;
+    } else if (info.unprotected) text(tr(TextId::StorageNotProtected), 12, y, 280, 14);
+    else if (info.wearKnown) {
+        const i18n::Integer count(long(info.wear.maxErases)), percent(long(info.wear.percent())), errors(long(info.wear.errors));
+        char block[20]; // Room for any unsigned long in hex: 3 digits for the 4096 blocks.
+        std::snprintf(block, sizeof block, "%03lX", static_cast<unsigned long>(info.wear.block));
+        if (info.wear.errors) i18n::format<TextId::StorageWearErrors>(value, sizeof value, errors, percent);
+        else i18n::format<TextId::StorageWear>(value, sizeof value, count, percent, block);
+        text(value, 12, y, 280, 14);
     }
-    if (info.unprotected) text(tr(TextId::StorageNotProtected), 12, y, 280, 14);
 }
 } // namespace openosc::ui
