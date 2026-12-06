@@ -330,8 +330,9 @@ void ApplicationController::displayData(uint32_t now) {
         const auto &reading = visibleReading(meter.displayed(), selecting);
         const auto &gauge = visibleReading(meter.gaugeReading(), selecting);
         const double charge = meter.charge().coulombs(); // The charge remains live when the main digits are held.
-        // The voltage on the probes now, whatever the digits hold (a HOLD, a selection under way).
-        const bool warning = meterWarning_.update(prefs_.meter.voltageWarning, meter.latest());
+        // The voltage on the probes now, whatever the digits hold (a HOLD, a selection under way): live()
+        // follows every packet but the false one at an AUTO range change (RangeSettle).
+        const bool warning = meterWarning_.update(prefs_.meter.voltageWarning, meter.live());
         if (dataRefresh_ || lastMeterSequence_ != reading.sequence || lastMeterGaugeSequence_ != gauge.sequence || lastMeterSelecting_ != selecting ||
             lastMeterHold_ != meter.holding() || lastMeterStatus_ != status || lastMeterCharge_ != charge || lastMeterWarning_ != warning) {
             const ui::MeterContext context{&meter.statistics(), &meter.history(), &meter.relative(), prefs_.meter.display,
