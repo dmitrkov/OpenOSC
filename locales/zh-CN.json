@@ -508,6 +508,7 @@
         "msg_saved_at_power_off": "关机时保存",
         "msg_saves_when_settings_closes": "关闭菜单时保存",
         "msg_nor_wearing_out": "存储器将用尽：请备份数据并准备更换",
+        "msg_storage_back_restart": "存储已恢复：请重启设备以加载设置",
         "msg_reference_needs_a_completed_frame": "参考波形需要完整帧",
         "msg_xy_needs_ch1_ch2_enabled_and_visible": "XY 需要 CH1 和 CH2 均开启且可见",
         "msg_reference_needs_a_visible_y_t_channel": "参考波形需要可见的 Y-T 通道",

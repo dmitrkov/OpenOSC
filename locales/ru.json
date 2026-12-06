@@ -631,6 +631,7 @@
         "msg_saved_at_power_off": "Сохранится при выключении",
         "msg_saves_when_settings_closes": "Сохранится после закрытия меню",
         "msg_nor_wearing_out": "Флеш изнашивается: сохраните данные, планируйте замену",
+        "msg_storage_back_restart": "Диск снова доступен: перезапустите прибор, чтобы загрузить настройки",
         "msg_reference_needs_a_completed_frame": "Для опорного нужен завершённый кадр",
         "msg_xy_needs_ch1_ch2_enabled_and_visible": "Для XY нужны включённые и видимые CH1 и CH2",
         "msg_reference_needs_a_visible_y_t_channel": "Для опорного нужен видимый канал Y-T",

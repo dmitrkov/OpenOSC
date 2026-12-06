@@ -628,6 +628,7 @@
         "msg_saved_at_power_off": "Saved at power-off",
         "msg_saves_when_settings_closes": "Saves when Settings closes",
         "msg_nor_wearing_out": "Flash wearing out: back up data, plan a replacement",
+        "msg_storage_back_restart": "Storage is back: restart the device to load settings",
         "msg_reference_needs_a_completed_frame": "Reference needs a completed frame",
         "msg_xy_needs_ch1_ch2_enabled_and_visible": "XY needs CH1 + CH2 enabled and visible",
         "msg_reference_needs_a_visible_y_t_channel": "Reference needs a visible Y-T channel",

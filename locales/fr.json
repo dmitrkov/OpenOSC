@@ -556,6 +556,7 @@
         "msg_saved_at_power_off": "Sauvé à l'extinction",
         "msg_saves_when_settings_closes": "Sauvé à la fermeture du menu",
         "msg_nor_wearing_out": "La flash s'use : sauvegardez, prévoyez le remplacement",
+        "msg_storage_back_restart": "Stockage revenu : redémarrez pour charger les réglages",
         "msg_reference_needs_a_completed_frame": "La référence exige une trame complète",
         "msg_xy_needs_ch1_ch2_enabled_and_visible": "XY exige CH1 + CH2 actifs et visibles",
         "msg_reference_needs_a_visible_y_t_channel": "La référence exige un canal Y-T visible",

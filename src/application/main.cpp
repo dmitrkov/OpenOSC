@@ -92,5 +92,6 @@ int main() {
     ApplicationController controller(display, nor, fs, preferences, themes, screenshots, data, battery, mcuTemperature);
     controller.bootGuard(guard, start);
     controller.diskCheck(diskCheck);
+    if (!diskReady) controller.storageFailed(Board::milliseconds(), norReady); // Tried again (fork #23).
     controller.run();
 }

@@ -50,6 +50,7 @@
 #include "openosc/application/shutdown_sequence.hpp"
 #include "openosc/application/pending_saves.hpp"
 #include "openosc/application/save_timing.hpp"
+#include "openosc/application/storage_retry.hpp"
 #include "openosc/application/boot_guard.hpp"
 #include "openosc/ui/editors/confirmation.hpp"
 #include "openosc/ui/editors/property_navigator.hpp"
@@ -75,6 +76,8 @@ public:
     // The 360 MHz guard and what the boot made of it (main.cpp, before run()).
     void bootGuard(BootGuard &guard, const BootGuard::Start &start) { guard_ = &guard; bootStart_ = start; }
     void diskCheck(DiskCheck::Result result) { diskCheck_ = result; } // Its boot notice (bootNotice).
+    // No volume at start (fork #23); `norStarted`: the NOR's start finished, its journal failed.
+    void storageFailed(uint32_t now, bool norStarted) { storageRetry_.failed(now, norStarted); }
     [[noreturn]] void run();
     enum class ModeChange : uint8_t { Selected, Busy, Refused };
 
@@ -651,6 +654,9 @@ private:
     BootGuard *guard_ = nullptr;                // Without it (tests) the 360 MHz profile is refused.
     BootGuard::Start bootStart_{0, false, TextId::Count};
     DiskCheck::Result diskCheck_ = DiskCheck::Result::Unchecked;
+    StorageRetry storageRetry_; // store(): the storage that failed at start, tried again (fork #23).
+    void retryStorage(uint32_t now, bool unused);
+    bool streaming(); // Something a storage stall would cost a reading: no save, no storage retry.
     BootConfirmation guardConfirmation_;
     bool started_ = false;                      // UI and measurement backend came up: may confirm 360.
     void serviceBootGuard(uint32_t now);
