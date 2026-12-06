@@ -12,6 +12,7 @@
 #include "openosc/generator/waveform.hpp"
 #include "openosc/i18n/text.hpp"
 #include "openosc/ui/application_view.hpp"
+#include "openosc/ui/components/qr_code.hpp"
 #include "openosc/ui/components/menu_row.hpp"
 #include "openosc/ui/components/text_fit.hpp"
 #include "openosc/ui/components/wifi_keys.hpp"

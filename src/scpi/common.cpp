@@ -1,6 +1,7 @@
 #include "openosc/scpi/engine.hpp"
 #include "openosc/data/decimal.hpp"
 #include "openosc/platform/input.hpp"
+#include "openosc/platform/stack_depth.hpp"
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
@@ -222,6 +223,10 @@ bool Engine::common(const Command &c) {
         char version[RecoveryInfo::VersionBytes];
         if (!c.query || *c.argument) error(-108,c.query);
         else reply("\"%s\"", backend_.recoveryVersion(version) ? version : "");
+    } else if (match("SYSTem:STACk")) { // Read-only (fork): bytes the stack never came down to above its guard, painted.
+        if (!c.query || *c.argument) error(-108, c.query);
+        else reply("%lu,%lu", static_cast<unsigned long>(4 * StackDepth::untouched()),
+                   static_cast<unsigned long>(4 * StackDepth::painted()));
     } else if (match("SYSTem:RECovery:INSTall")) {
         if (c.query) { // Read-only: may this session install, and does the Recovery in flash install on request.
             reply("%u,%u", unsigned(usbSession()), unsigned(backend_.recoveryInstalls()));

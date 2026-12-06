@@ -4,11 +4,28 @@
 #include "openosc/ui/scope/format.hpp"
 #include "openosc/ui/components/menu_row.hpp"
 #include "openosc/ui/components/text_fit.hpp"
+#include "openosc/ui/components/keyboard_view.hpp"
+#include "openosc/ui/components/qr_code.hpp"
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <new>
 
 namespace openosc {
+namespace {
+// The Wi-Fi keyboard's and the Connect phone page's objects (fork #12), built on first use in the LVGL heap
+// (AXI SRAM) and kept: as members of ApplicationView, which lives on the main stack in DTCM, their 0.4 KiB
+// took the stack a Scope screenshot, AUTO or a mode change needs, and the stack guard reset the instrument.
+// Not in .bss (DTCM, the stack's other end) nor a section of their own (AXI, SRAM4 are full). Kept, not freed
+// with the page: LVGL's draw tasks may read the keyboard's labels after its object is gone. Null: no room.
+ui::KeyboardView *keyboardObject = nullptr;
+ui::QrCode *qrObject = nullptr;
+template <class T> T *uiPage(T *&object) {
+    if (!object)
+        if (void *memory = lv_malloc(sizeof(T))) object = new (memory) T;
+    return object;
+}
+} // namespace
 void ApplicationView::properties(const ui::PropertyList &properties, unsigned selected) {
     ui::PropertyNavigator browse;
     browse.reset(selected);
@@ -128,15 +145,18 @@ void ApplicationView::passwordKeyboard(const ui::Keyboard &keys, const char *net
     lv_obj_set_size(counter, 40, 16);
     lv_obj_set_style_text_align(counter, LV_TEXT_ALIGN_RIGHT, 0);
     lv_obj_set_style_text_color(counter, lv_color_hex(menuPalette_.secondary), 0);
-    keyboardView_.create(menu_, 8, 49);
-    keyboardView_.update(keys, menuPalette_);
+    if (auto *keyboardView = uiPage(keyboardObject)) {
+        keyboardView->create(menu_, 8, 49);
+        keyboardView->update(keys, menuPalette_);
+    }
 }
 // The "Connect phone" page: the code at the left, what it leads to at the right.
 void ApplicationView::connectPhone(const char *code, const char *network, const char *password, const char *address) {
     menuFrame(TextId::ForkConnectPhone, true);
     constexpr int Side = 148, Top = 26, Left = 8, TextX = Left + Side + 8, TextWidth = 304 - TextX - 8;
-    const bool coded = qrCode_.encode(code);
-    if (coded) qrCode_.create(menu_, Left, Top, Side);
+    auto *qrCode = uiPage(qrObject);
+    const bool coded = qrCode && qrCode->encode(code);
+    if (coded) qrCode->create(menu_, Left, Top, Side);
     int y = Top;
     const auto pair = [&](TextId name, const char *value) {
         if (!value || !*value) return;
