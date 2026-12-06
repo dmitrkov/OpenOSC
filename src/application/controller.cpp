@@ -487,7 +487,7 @@ void ApplicationController::store(uint32_t now) {
                         !((state_.mode == MeasurementMode::Oscilloscope || data_.parallel()) &&
                           data_.scopeRequest().trigger.mode == scope::TriggerMode::Single && !data_.scopeHeld());
     if (fs_.service(now, unused)) stalls_.mark(StallLog::Save); // A cache flush happened: a NOR erase in this pass.
-    if (unused) retryStorage(now);
+    retryStorage(now, unused);
     followGeneratorOutput(now); // A confirmed OUTP ON just before a save is in it.
     // The power-off save's volume while changes wait (UI only): every minute, at once when they start or Settings opens.
     const bool pending = saves_.pending() && uiReady_ && !shutdownSequence_.active(); // The sequence reports its own save.
@@ -495,16 +495,13 @@ void ApplicationController::store(uint32_t now) {
     const bool opened = state_.settingsOpen && !saveSettingsOpen_, closed = !state_.settingsOpen && saveSettingsOpen_;
     // fork #18: not only at power-off, so a reset or a flat battery keeps the session's changes. When
     // SaveTiming says (Settings closed, or quiet after the last change: fork #26), once nobody uses the
-    // device (`unused`: its stall, up to ~0.7 s, goes unseen), no remote session or upload runs and no
-    // recording, DMM log or session or CSV file streams (the stall would cost them a reading). Unchanged
-    // bytes are not written.
+    // device (`unused`: its stall, up to ~0.7 s, goes unseen) and nothing streams. Unchanged bytes are
+    // not written.
     const bool waiting = saves_.pending() && uiReady_ && !shutdownSequence_.active();
     if (!waiting) saveTiming_.clear();
     else if (!saveTiming_.waiting()) saveTiming_.changed(now); // Changes that wait from boot or the UI's start.
     if (closed) saveTiming_.closed();
-    if (waiting && unused && fs_.mounted() && !remote_ && !upload_.open() && !data_.scopeRecording() &&
-        !data_.meterLogger().active() && !data_.meterSession().active() &&
-        !decodeCsvFile().busy() && !bodeCsvFile().busy() && saveTiming_.due(now)) {
+    if (waiting && unused && fs_.mounted() && !streaming() && saveTiming_.due(now)) {
         SettingsStore files(*this);
         const bool theme = saves_.flushTheme(files); // First, as ShutdownSequence: a saved plot can change prefs_.theme.
         const bool settings = saves_.flushSettings(files);
@@ -527,20 +524,36 @@ void ApplicationController::store(uint32_t now) {
         saveWarned_ = saveProblem_; saveWarnedAt_ = now; view_.notify(Tooltip::Critical, saveProblem_, now);
     }
 }
+// A remote session or upload runs, or a recording, DMM log or session or CSV file streams: a storage
+// stall would cost them a reading.
+bool ApplicationController::streaming() {
+    return remote_ || upload_.open() || data_.scopeRecording() || data_.meterLogger().active() ||
+           data_.meterSession().active() || decodeCsvFile().busy() || bodeCsvFile().busy();
+}
 // The NOR or its journal failed at start (fork #23): tried again once a minute while nobody uses the
-// device. The volume is not mounted here: its start check (fork #15) needs the capture's memory, and a
-// mount now would leave the session's settings (the defaults) to overwrite the saved ones. Once the
-// storage answers, one notice asks for a restart, which mounts it with the whole check.
-void ApplicationController::retryStorage(uint32_t now) {
-    if (!storageRetry_.due(now)) return;
-    storageRetry_.tried(now);
-    // Each step may wait out a NOR time out: progress between them, as the start does.
-    const bool nor = nor_.geometry().capacity || nor_.initialize();
-    Watchdog::progress();
-    if (!nor || !fs_.device().initialize()) return; // The journal may finish a cut write, as at a start.
-    Watchdog::progress();
-    storageRetry_.recovered();
-    if (uiReady_) view_.notify(Tooltip::Critical, tr(TextId::MsgStorageBackRestart), now);
+// device and nothing streams. The volume is not mounted here: its start check (fork #15) needs the
+// capture's memory, and a mount now would leave the session's settings (the defaults) to overwrite the
+// saved ones. Once the storage answers, one notice asks for a restart, which mounts it with the whole
+// check; it waits for the UI and for no other notice on screen.
+void ApplicationController::retryStorage(uint32_t now, bool unused) {
+    if (unused && !streaming() && storageRetry_.due(now)) {
+        storageRetry_.tried(now);
+        // Each step may wait out a NOR time out: progress between them, as the start does.
+        if (!storageRetry_.norStarted()) {
+            const bool started = nor_.initialize();
+            Watchdog::progress();
+            if (!started) return;
+            storageRetry_.norAnswered();
+        }
+        const bool ready = fs_.device().initialize(); // The journal may finish a cut write, as at a start.
+        Watchdog::progress();
+        if (!ready) { storageRetry_.journalFailed(); return; }
+        storageRetry_.recovered();
+    }
+    if (uiReady_ && storageRetry_.noticeDue() && !view_.toastShowing()) {
+        storageRetry_.noticed();
+        view_.notify(Tooltip::Critical, tr(TextId::MsgStorageBackRestart), now);
+    }
 }
 void ApplicationController::queuePlotSave(uint32_t now) {
     saves_.plotChanged();
