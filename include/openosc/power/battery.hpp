@@ -9,6 +9,7 @@ struct BatteryState {
     uint16_t millivolts=0; // The factory ADC scale with the instrument's trim (BatteryGauge::trim): an estimate.
     uint8_t percent=0;
     bool measured=false;
+    bool critical=false; // Under BatteryGauge::CriticalMv: LowBatteryPolicy powers off without a countdown.
 };
 
 // PC4 through the factory's divider scale: an estimate, not a calibrated reading. Levels are for a
@@ -19,6 +20,8 @@ struct BatteryState {
 //   LowMv + HysteresisMv or more. With PC9 high, charging clears it at once and a window under NoCellMv (no
 //   cell on PC4) is skipped: it keeps a verdict made and ends the runs toward one. A start-up sag of one
 //   window, or the filter still settling from it, never makes the battery low.
+// - the critical verdict (fork #21) takes CriticalWindows consecutive raw windows under CriticalMv; it is also
+//   low, ends with the low verdict, and LowBatteryPolicy then powers off at once.
 // The instrument's display trim (Settings > Device > Power, GitHub #107) corrects the filtered value
 // for bars, volts and percent: shown = factory * (1000 + gain) / 1000 + offset. Set it against an
 // external meter to account for the PC4 divider and power path. The low verdict stays on the factory
@@ -34,6 +37,9 @@ public:
     static constexpr uint16_t ShownStepMv = 20; // Display deadband, except at the FullMv and TopMv boundaries.
     static constexpr unsigned Window = 20;      // Samples per average: 2 s at the 100 ms poll.
     static constexpr uint8_t LowWindows = 3;   // 6 s of consecutive raw windows for a low verdict (and to clear it).
+    // Provisional (fork #21): replace with the level measured on the instrument where it browns out under load.
+    static constexpr uint16_t CriticalMv = 3300;
+    static constexpr uint8_t CriticalWindows = 2; // 4 s: a critical verdict, also low, before LowWindows.
     static constexpr int TrimGainPermille = 100, TrimOffsetMv = 250; // The trim's bounds: +-10.0 %, +-250 mV.
     static constexpr bool trimValid(int gainPermille, int offsetMv) {
         return gainPermille >= -TrimGainPermille && gainPermille <= TrimGainPermille &&
@@ -41,6 +47,8 @@ public:
     }
 
     const BatteryState &state() const { return state_; }
+    // The last raw window on the factory scale, as the verdicts see it (no filter, no trim); 0 before one.
+    uint16_t windowMillivolts() const { return window_; }
     // PC9 has completed its first debounce: state().external is an observation from then on.
     bool externalKnown() const { return known_; }
     // A new trim shows at once on a measured level (no deadband, no new window); out of bounds: none.
@@ -56,11 +64,11 @@ public:
         else if (stable_<11) ++stable_;
         if (stable_==11) {
             known_=true;
-            if (state_.external!=external) { sum_=0; averaged_=0; lowRun_=clearRun_=0; } // A new power path: a fresh verdict.
+            if (state_.external!=external) { sum_=0; averaged_=0; lowRun_=clearRun_=criticalRun_=0; } // A new power path: a fresh verdict.
             // A plug-in ends a countdown at once; with PC9 stuck high it shows only as charging.
-            if (external && (!state_.external || !chargeStatusHigh)) { lowRun_=clearRun_=0; low_=state_.low=false; }
+            if (external && (!state_.external || !chargeStatusHigh)) { unqualify(); state_.low=state_.critical=false; }
             state_.external=external; state_.full=external && chargeStatusHigh;
-            if (!state_.measured) { lowRun_=clearRun_=0; low_=false; }
+            if (!state_.measured) unqualify();
         }
     }
     void sample(uint16_t raw) {
@@ -68,12 +76,12 @@ public:
         sum_+=raw;
         if (++averaged_<Window) return;
         const int32_t mv=int32_t(sum_*AdcScaleMv/AdcScaleCounts/Window);
-        sum_=0; averaged_=0;
+        sum_=0; averaged_=0; window_=uint16_t(mv);
         filtered_=state_.measured ? filtered_+(mv*16-filtered_)/4 : mv*16; // 1/16 mV; about 8 s to settle.
-        if (!state_.measured) { lowRun_=clearRun_=0; low_=false; }
-        if (state_.external && !state_.full) { lowRun_=clearRun_=0; low_=false; } // Charging: a flat cell on precharge reads under LowMv for minutes.
+        if (!state_.measured) unqualify();
+        if (state_.external && !state_.full) unqualify(); // Charging: a flat cell on precharge reads under LowMv for minutes.
         else if (!state_.external || mv>=NoCellMv) qualify(mv);
-        else { lowRun_=clearRun_=0; } // No cell on PC4: no verdict, and the runs around it are not consecutive.
+        else { lowRun_=clearRun_=criticalRun_=0; } // No cell on PC4: no verdict, and the runs around it are not consecutive.
         show(uint16_t((filtered_+8)/16), !state_.valid || !state_.measured);
     }
     static uint8_t percent(uint32_t millivolts) {
@@ -100,9 +108,13 @@ private:
     void qualify(int32_t raw) { // The raw window's verdict, independent of the filter.
         lowRun_=raw<LowMv ? uint8_t(lowRun_<LowWindows ? lowRun_+1 : LowWindows) : 0;
         clearRun_=raw>=LowMv+HysteresisMv ? uint8_t(clearRun_<LowWindows ? clearRun_+1 : LowWindows) : 0;
-        if (lowRun_>=LowWindows) low_=true;
+        criticalRun_=raw<CriticalMv ? uint8_t(criticalRun_<CriticalWindows ? criticalRun_+1 : CriticalWindows) : 0;
+        if (lowRun_>=LowWindows || criticalRun_>=CriticalWindows) low_=true;
         else if (clearRun_>=LowWindows) low_=false;
+        if (criticalRun_>=CriticalWindows) critical_=true;
+        else if (!low_) critical_=false; // A critical verdict ends with the low one.
     }
+    void unqualify() { lowRun_=clearRun_=criticalRun_=0; low_=critical_=false; }
     uint16_t corrected(uint16_t factory) const {
         const int32_t mv = (int32_t(factory) * (1000 + gain_) + 500) / 1000 + offset_;
         return uint16_t(mv < 0 ? 0 : mv);
@@ -123,6 +135,7 @@ private:
             if (fullChanged || mv>=state_.millivolts+ShownStepMv || mv+ShownStepMv<=state_.millivolts) state_.millivolts=mv;
         }
         state_.low=low_;
+        state_.critical=critical_;
         state_.percent=percent(state_.millivolts);
         if (state_.external && !state_.full && state_.percent==100) state_.percent=99; // Charging until PC11 says full.
         state_.valid=state_.measured=true;
@@ -131,21 +144,25 @@ private:
     uint8_t candidate_=0,stable_=0,averaged_=0;
     int8_t gain_=0;
     int16_t offset_=0;
+    uint16_t window_=0;
     uint32_t sum_=0;
     int32_t filtered_=0;
-    uint8_t lowRun_=0,clearRun_=0;
-    bool low_=false,known_=false;
+    uint8_t lowRun_=0,clearRun_=0,criticalRun_=0;
+    bool low_=false,critical_=false,known_=false;
 };
 
+// A low cell: the warning at once, the power-off CountdownMs later; a critical cell: the power-off at once.
+// The power-off repeats every 5 s until the shutdown takes it.
 class LowBatteryPolicy {
 public:
+    static constexpr uint32_t CountdownMs = 20000;
     struct State { bool warning=false,powerOff=false; };
     State poll(const BatteryState &battery,uint32_t now) {
         if (!battery.valid || !battery.low) { active_=false; return {}; }
         if (!active_) { active_=true; began_=retryAt_=now; warned_=offSent_=false; }
         State result;
-        if (!warned_ && uint32_t(now-began_)>=40000) { result.warning=true; warned_=true; }
-        if (uint32_t(now-began_)>=60000 && (!offSent_ || uint32_t(now-retryAt_)>=5000)) {
+        if (!warned_ && !battery.critical) { result.warning=true; warned_=true; }
+        if ((battery.critical || uint32_t(now-began_)>=CountdownMs) && (!offSent_ || uint32_t(now-retryAt_)>=5000)) {
             result.powerOff=true; offSent_=true; retryAt_=now;
         }
         return result;

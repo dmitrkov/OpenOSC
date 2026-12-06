@@ -824,6 +824,8 @@
       "full": "{time}  Mittel {value}  OL"
     },
     "msg_low_battery_power_off_in_20_seconds": "Akku schwach: Abschaltung in 20 Sekunden",
+    "msg_supply_dip_battery_mv": "Spannungseinbruch (PVD): Akku {millivolts} mV",
+    "msg_battery_critical_power_off": "Akku kritisch: Abschaltung",
     "msg_idle_power_off_in_20_seconds": "Inaktiv: Abschaltung in 20 Sekunden",
     "msg_screenshot_usb_screen_transfer_in_progress": "Screenshot: USB-Bildschirmübertragung läuft",
     "msg_screenshot_acquisition_busy": "Screenshot: Erfassung läuft",

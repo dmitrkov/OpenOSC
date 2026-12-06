@@ -67,9 +67,10 @@ void test_low_with_pc9_high() {
     feed(gauge, 3380, BatteryGauge::LowWindows);
     TEST_ASSERT_TRUE(gauge.state().low);
     LowBatteryPolicy policy;
-    TEST_ASSERT_FALSE(policy.poll(gauge.state(), 1000).powerOff);
-    TEST_ASSERT_TRUE(policy.poll(gauge.state(), 41000).warning);
-    TEST_ASSERT_TRUE(policy.poll(gauge.state(), 61000).powerOff);
+    const auto first = policy.poll(gauge.state(), 1000);
+    TEST_ASSERT_TRUE(first.warning);
+    TEST_ASSERT_FALSE(first.powerOff);
+    TEST_ASSERT_TRUE(policy.poll(gauge.state(), 21000).powerOff);
     feed(gauge, 3450, BatteryGauge::LowWindows);
     TEST_ASSERT_FALSE(gauge.state().low);
 }
@@ -201,7 +202,7 @@ void test_charger_cancels_running_countdown() {
     feed(gauge, 3380, BatteryGauge::LowWindows);
     LowBatteryPolicy policy;
     uint32_t now = 0;
-    for (; now < 50000; now += 100) TEST_ASSERT_FALSE(policy.poll(gauge.state(), now).powerOff);
+    for (; now < 15000; now += 100) TEST_ASSERT_FALSE(policy.poll(gauge.state(), now).powerOff);
     for (int i = 0; i < 11; ++i, now += 100) {
         gauge.digital(true, false);
         TEST_ASSERT_FALSE(policy.poll(gauge.state(), now).powerOff);
@@ -240,6 +241,126 @@ void test_full_boundary_shown() {
     TEST_ASSERT_EQUAL_UINT16(shown, gauge.state().millivolts);
 }
 
+// The countdown (developer's decision, fork #21): the warning at once, the power-off 20 s later,
+// then again every 5 s until the shutdown takes it.
+void test_countdown_warns_at_once_and_powers_off_after_20_s() {
+    auto gauge = onBattery();
+    feed(gauge, 3600, 2);
+    feed(gauge, 3380, BatteryGauge::LowWindows);
+    LowBatteryPolicy policy;
+    const auto first = policy.poll(gauge.state(), 0);
+    TEST_ASSERT_TRUE(first.warning);
+    TEST_ASSERT_FALSE(first.powerOff);
+    TEST_ASSERT_FALSE(policy.poll(gauge.state(), 100).warning);
+    TEST_ASSERT_FALSE(policy.poll(gauge.state(), 19999).powerOff);
+    TEST_ASSERT_TRUE(policy.poll(gauge.state(), 20000).powerOff);
+    TEST_ASSERT_FALSE(policy.poll(gauge.state(), 24999).powerOff);
+    TEST_ASSERT_TRUE(policy.poll(gauge.state(), 25000).powerOff);
+}
+// Under CriticalMv for CriticalWindows consecutive windows: low and critical, before LowWindows.
+void test_critical_after_its_windows() {
+    auto gauge = onBattery();
+    feed(gauge, 3600, 2);
+    feed(gauge, BatteryGauge::CriticalMv - 50, BatteryGauge::CriticalWindows - 1);
+    TEST_ASSERT_FALSE(gauge.state().critical);
+    TEST_ASSERT_FALSE(gauge.state().low);
+    feed(gauge, BatteryGauge::CriticalMv - 50, 1);
+    TEST_ASSERT_TRUE(gauge.state().critical);
+    TEST_ASSERT_TRUE(gauge.state().low);
+}
+// A critical cell powers off at the first poll, without the 20 s warning.
+void test_critical_powers_off_at_once() {
+    auto gauge = onBattery();
+    feed(gauge, 3600, 2);
+    feed(gauge, BatteryGauge::CriticalMv - 50, BatteryGauge::CriticalWindows);
+    LowBatteryPolicy policy;
+    const auto first = policy.poll(gauge.state(), 0);
+    TEST_ASSERT_TRUE(first.powerOff);
+    TEST_ASSERT_FALSE(first.warning);
+    TEST_ASSERT_FALSE(policy.poll(gauge.state(), 4999).powerOff);
+    TEST_ASSERT_TRUE(policy.poll(gauge.state(), 5000).powerOff);
+}
+// A countdown under way ends at once when the cell turns critical.
+void test_critical_cuts_running_countdown() {
+    auto gauge = onBattery();
+    feed(gauge, 3600, 2);
+    feed(gauge, 3380, BatteryGauge::LowWindows);
+    LowBatteryPolicy policy;
+    TEST_ASSERT_FALSE(policy.poll(gauge.state(), 0).powerOff);
+    feed(gauge, BatteryGauge::CriticalMv - 50, BatteryGauge::CriticalWindows);
+    TEST_ASSERT_TRUE(policy.poll(gauge.state(), 4000).powerOff);
+}
+// At CriticalMv, or with a window over it between, there is no critical verdict.
+void test_critical_needs_consecutive_windows_under_it() {
+    auto gauge = onBattery();
+    feed(gauge, 3600, 2);
+    feed(gauge, BatteryGauge::CriticalMv, 4 * BatteryGauge::CriticalWindows);
+    TEST_ASSERT_FALSE(gauge.state().critical);
+    for (int i = 0; i < 4; ++i) {
+        feed(gauge, BatteryGauge::CriticalMv - 50, BatteryGauge::CriticalWindows - 1);
+        feed(gauge, BatteryGauge::CriticalMv + 50, 1);
+    }
+    TEST_ASSERT_FALSE(gauge.state().critical);
+    TEST_ASSERT_TRUE(gauge.state().low);
+}
+// Charging ends a critical verdict as it ends a low one; a precharge sag never makes one.
+void test_charging_clears_critical() {
+    auto gauge = onBattery();
+    feed(gauge, 3600, 2);
+    feed(gauge, BatteryGauge::CriticalMv - 50, BatteryGauge::CriticalWindows);
+    TEST_ASSERT_TRUE(gauge.state().critical);
+    pins(gauge, true, false);
+    TEST_ASSERT_FALSE(gauge.state().critical);
+    feed(gauge, BatteryGauge::CriticalMv - 300, 10);
+    TEST_ASSERT_FALSE(gauge.state().critical);
+    TEST_ASSERT_FALSE(gauge.state().low);
+}
+// A critical verdict ends with the low one: LowWindows windows at LowMv + HysteresisMv.
+void test_critical_clears_with_low() {
+    auto gauge = onBattery();
+    feed(gauge, 3600, 2);
+    feed(gauge, BatteryGauge::CriticalMv - 50, BatteryGauge::CriticalWindows);
+    feed(gauge, BatteryGauge::LowMv + BatteryGauge::HysteresisMv, BatteryGauge::LowWindows - 1);
+    TEST_ASSERT_TRUE(gauge.state().critical);
+    feed(gauge, BatteryGauge::LowMv + BatteryGauge::HysteresisMv, 1);
+    TEST_ASSERT_FALSE(gauge.state().critical);
+    TEST_ASSERT_FALSE(gauge.state().low);
+}
+// PC9 high with no cell on PC4: a skipped window ends a critical run too, as it ends a low one.
+void test_no_cell_window_breaks_critical_run() {
+    BatteryGauge gauge;
+    pins(gauge, true, true);
+    feed(gauge, 3600, 2);
+    feed(gauge, BatteryGauge::CriticalMv - 50, BatteryGauge::CriticalWindows - 1);
+    feed(gauge, BatteryGauge::NoCellMv - 100, 1);
+    feed(gauge, BatteryGauge::CriticalMv - 50, 1);
+    TEST_ASSERT_FALSE(gauge.state().critical);
+}
+// A cell that recovers and runs low again gets the warning again.
+void test_warning_again_after_recovery() {
+    auto gauge = onBattery();
+    feed(gauge, 3600, 2);
+    feed(gauge, 3380, BatteryGauge::LowWindows);
+    LowBatteryPolicy policy;
+    TEST_ASSERT_TRUE(policy.poll(gauge.state(), 0).warning);
+    feed(gauge, BatteryGauge::LowMv + BatteryGauge::HysteresisMv, BatteryGauge::LowWindows);
+    TEST_ASSERT_FALSE(policy.poll(gauge.state(), 6000).warning);
+    feed(gauge, 3380, BatteryGauge::LowWindows);
+    const auto again = policy.poll(gauge.state(), 12000);
+    TEST_ASSERT_TRUE(again.warning);
+    TEST_ASSERT_FALSE(again.powerOff);
+}
+// The last raw window on the factory scale (the PVD notice reports it): no trim, no filter, 0 before one.
+void test_window_millivolts_raw_and_untrimmed() {
+    auto gauge = onBattery();
+    TEST_ASSERT_EQUAL_UINT16(0, gauge.windowMillivolts());
+    gauge.trim(100, 250);
+    feed(gauge, 3600, 4);
+    feed(gauge, 3380, 1);
+    TEST_ASSERT_EQUAL_UINT16(3380, gauge.windowMillivolts());
+    TEST_ASSERT_GREATER_THAN_UINT16(3380, gauge.state().millivolts);
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_percent_zero_at_cutoff);
@@ -259,5 +380,15 @@ int main() {
     RUN_TEST(test_charger_cancels_running_countdown);
     RUN_TEST(test_top_boundary_shown);
     RUN_TEST(test_full_boundary_shown);
+    RUN_TEST(test_countdown_warns_at_once_and_powers_off_after_20_s);
+    RUN_TEST(test_critical_after_its_windows);
+    RUN_TEST(test_critical_powers_off_at_once);
+    RUN_TEST(test_critical_cuts_running_countdown);
+    RUN_TEST(test_critical_needs_consecutive_windows_under_it);
+    RUN_TEST(test_charging_clears_critical);
+    RUN_TEST(test_critical_clears_with_low);
+    RUN_TEST(test_no_cell_window_breaks_critical_run);
+    RUN_TEST(test_warning_again_after_recovery);
+    RUN_TEST(test_window_millivolts_raw_and_untrimmed);
     return UNITY_END();
 }

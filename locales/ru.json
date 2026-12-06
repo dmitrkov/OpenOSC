@@ -396,6 +396,8 @@
         "gain_span_codes_over": "{codes} ед. АЦП (больше 110)",
         "trend_average_at_overload": "{time}  сред. {value}  OL",
         "msg_low_battery_power_off_in_20_seconds": "Батарея разряжена: выключение через 20 с",
+        "msg_supply_dip_battery_mv": "Просадка питания (PVD): батарея {millivolts} mV",
+        "msg_battery_critical_power_off": "Батарея критически разряжена: выключение",
         "msg_idle_power_off_in_20_seconds": "Простой: выключение через 20 с",
         "msg_screenshot_usb_screen_transfer_in_progress": "Снимок: идёт передача экрана по USB",
         "msg_screenshot_acquisition_busy": "Снимок: сбор данных занят",

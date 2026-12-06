@@ -529,6 +529,8 @@
         "gain_span_codes_over": "{codes} códigos (más de 110)",
         "trend_average_at_overload": "{time}  prom {value}  OL",
         "msg_low_battery_power_off_in_20_seconds": "Batería baja: apagado en 20 segundos",
+        "msg_supply_dip_battery_mv": "Caída de tensión (PVD): batería {millivolts} mV",
+        "msg_battery_critical_power_off": "Batería crítica: apagado",
         "msg_idle_power_off_in_20_seconds": "Inactividad: apagado en 20 segundos",
         "msg_screenshot_usb_screen_transfer_in_progress": "Captura de pantalla: transferencia de pantalla USB en curso",
         "msg_screenshot_acquisition_busy": "Captura de pantalla: adquisición ocupada",
