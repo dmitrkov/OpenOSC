@@ -58,6 +58,8 @@ void test_a_version_without_its_terminator_or_printable_text_is_none() {
     TEST_ASSERT_FALSE(RecoveryInfo::version(region, Words, version));
     record(0, "");
     TEST_ASSERT_FALSE(RecoveryInfo::version(region, Words, version));
+    record(0, "0.23\"3"); // SYST:REC:VERS? quotes it: a quote inside would end the string.
+    TEST_ASSERT_FALSE(RecoveryInfo::version(region, Words, version));
 }
 
 // The marker's words also where they are not a record (a copy in the image's data): the next one counts.

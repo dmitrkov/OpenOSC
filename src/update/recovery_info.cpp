@@ -18,7 +18,7 @@ bool RecoveryInfo::version(const volatile uint32_t *words, uint32_t count, char 
             const auto byte = char(words[at + 4 + i / 4] >> (8 * (i % 4))); // Little-endian, as the image is.
             version[i] = byte;
             if (!byte) break;
-            printable = printable && byte > ' ' && byte < 0x7f;
+            printable = printable && byte > ' ' && byte < 0x7f && byte != '"'; // SYST:REC:VERS? quotes it.
             ++length;
         }
         if (printable && length && length < VersionBytes) return true;

@@ -14,8 +14,8 @@ struct RecoveryInfo {
     };
     // The first word at or after `from` of `words` (`count` of them) where `marker` starts; `count`: none.
     static uint32_t find(const volatile uint32_t *words, uint32_t count, const uint32_t (&marker)[4], uint32_t from = 0);
-    // The version of the first record in `words` whose text is printable and terminated; false (and an
-    // empty `version`): none.
+    // The version of the first record in `words` whose text is printable (no space, no quote) and
+    // terminated; false (and an empty `version`): none.
     static bool version(const volatile uint32_t *words, uint32_t count, char (&version)[VersionBytes]);
 };
 } // namespace openosc

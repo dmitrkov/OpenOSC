@@ -107,7 +107,7 @@ void page(ui::SettingsMenu &settings, const Preferences &prefs, const ui::MenuPa
             worn.wear = failing.wear = wear;
             failing.wear.errors = 99999;
             // About: the Recovery's version (fork #39), the longest the record holds; the others, none.
-            failing.recovery = "0.23.188-dk.999-abcdefghijklmn";
+            failing.recovery = "0.23.188-dk.999-abcdefghijklmno"; // 31 characters and the NUL.
             for (const DeviceInfo *info : {&unprotected, &worn, &failing}) {
                 lv_obj_clean(menu);
                 ui::SettingsView(menu, palette).information(settings, *info);

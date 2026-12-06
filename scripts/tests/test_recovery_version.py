@@ -29,6 +29,11 @@ class RecoveryVersion(unittest.TestCase):
         self.assertIsNone(rv.read(b"\xff" * 4096))
         self.assertIsNone(rv.read(image(b"x" * 32)))
         self.assertIsNone(rv.read(image(b"0.23\x01")))
+        self.assertIsNone(rv.read(image(b'0.23"3')))
+
+    def test_only_a_word_aligned_record_counts_as_the_firmware_scans(self):
+        self.assertIsNone(rv.read(image(b"0.23.18-dk.3", at=0x2c1)))
+        self.assertEqual(rv.read(image(b"0.23.18-dk.3", at=0x2c4)), "0.23.18-dk.3")
 
     def test_check_accepts_the_matching_version_and_rejects_others(self):
         rv.check(image(b"0.23.18-dk.3"), "0.23.18-dk.3")
