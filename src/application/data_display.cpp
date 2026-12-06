@@ -107,6 +107,7 @@ void ApplicationController::refreshSoftKeys() {
         // F1 and F2 are free on a panel's rows (fork #6); the Wireless Module menu has its own Power row, and
         // Bode's setup rows take their keys before onKeys gets to them.
         if (!editing && panel_ != Panel::Companion && panel_ != Panel::Bode) quickWifiKeys(keys);
+        if (panel_ == Panel::Companion) companionSoftKeys(keys); // The password keyboard's F1-F3.
 #endif
     }
     else if (decoderScreen()) { // Plan §4.4: Protocol, View, Jump (HOLD only), back to the Scope or Detail back.

@@ -13,6 +13,8 @@
 #include "openosc/ui/editors/property_list.hpp"
 #include "openosc/ui/settings/view.hpp"
 #include "openosc/ui/components/choice_popup.hpp"
+#include "openosc/ui/components/keyboard_view.hpp"
+#include "openosc/ui/components/qr_code.hpp"
 #include "openosc/ui/components/battery_indicator.hpp"
 #include "openosc/ui/components/record_overview.hpp"
 #include "openosc/ui/images/browser.hpp"
@@ -116,6 +118,11 @@ public:
     void properties(const ui::PropertyList &properties, unsigned selected); // Browsing on `selected`.
     void properties(const ui::PropertyList &properties, const ui::PropertyNavigator &navigator);
     void frequencyEditor(const ui::FrequencyEditor &editor);
+    // The Wi-Fi password page (fork): the text typed so far, the keyboard and what F1-F4 do.
+    void passwordKeyboard(const ui::Keyboard &keys, const char *network);
+    // The "Connect phone" page (fork): a QR code for `code` (none when null or empty) beside the
+    // network's name, its password (null: none to show) and the address.
+    void connectPhone(const char *code, const char *network, const char *password, const char *address);
     void settings(const ui::SettingsMenu &menu, const ui::SettingsProperties &rows, const ui::PropertyNavigator &navigator,
                   const char *persistence);
     void information(const ui::SettingsMenu &menu, const DeviceInfo &info);
@@ -176,6 +183,8 @@ private:
     // cards keep the screen's colours, as under the decoder, Bode or Remote).
     const ui::MenuPalette *menuKeys() const;
     ui::ChoicePopup choicePopup_;
+    ui::KeyboardView keyboardView_;
+    ui::QrCode qrCode_;
     ui::GeneratorPreview draftPreview_;
     lv_obj_t *draftPreviewObject_ = nullptr;
     ui::MenuContent menuContent_;

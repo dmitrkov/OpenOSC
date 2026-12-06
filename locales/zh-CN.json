@@ -1053,6 +1053,7 @@
         "companion_wifi_mode": "Wi-Fi 模式",
         "companion_tx_power": "Wi-Fi 发射功率",
         "companion_find_networks": "搜索 Wi-Fi 网络",
+        "fork_connect_phone": "连接手机",
         "companion_wifi_scpi": "Wi-Fi SCPI",
         "companion_bluetooth": "低功耗蓝牙",
         "companion_sleep_idle": "空闲时休眠",

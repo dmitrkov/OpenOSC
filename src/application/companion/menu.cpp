@@ -6,6 +6,8 @@
 #include "openosc/application/bode_csv_file.hpp"
 #include "openosc/application/controller.hpp"
 #include "openosc/companion/quick_wifi.hpp"
+#include "openosc/ui/components/qr_code.hpp"
+#include "openosc/ui/editors/keyboard.hpp"
 #include "openosc/ui/components/wifi_keys.hpp"
 #include "openosc/application/decode_csv_file.hpp"
 #include "openosc/companion/file_storage.hpp"
@@ -13,6 +15,7 @@
 #include "openosc/usb/instrument_usb.hpp"
 #include <algorithm>
 #include <cstdio>
+#include <cstring>
 #include <iterator>
 #include <new>
 
@@ -37,25 +40,28 @@ void signalValue(int8_t dbm, char *out, size_t size) {
     i18n::format<T::CompanionSignalValue>(out, size, i18n::Integer(dbm), tr(names[unsigned(quality)]));
 }
 
+void ipv4(uint32_t ip, char *out, size_t size) {
+    std::snprintf(out, size, "%u.%u.%u.%u", unsigned(ip >> 24), unsigned(ip >> 16 & 255), unsigned(ip >> 8 & 255), unsigned(ip & 255));
+}
+
 class CompanionRows final : public ui::PropertyList {
 public:
-    enum class Page { Main, Scan, Password };
-    enum Row { Power, WirelessSwd, Wifi, TxPower, WifiSignal, Networks, Tcp, Ble, BleSignal, Idle, Sync, Utc,
+    // Password is the on-screen keyboard and Phone the QR page (fork): neither is a list of rows.
+    enum class Page { Main, Scan, Password, Phone };
+    enum Row { Power, Phone, WirelessSwd, Wifi, TxPower, WifiSignal, Networks, Tcp, Ble, BleSignal, Idle, Sync, Utc,
                Network, Address, ApPassword, Pin, Development, MainCount };
-    enum PasswordRow { Character, AddCharacter, DeleteCharacter, Connect, PasswordCount };
 
     const char *title() const override {
-        return page == Page::Main ? tr(TextId::MsgWirelessModule) : page == Page::Scan ? tr(TextId::MsgWiFiNetworks) : tr(TextId::MsgWiFiPassword);
+        return page == Page::Main ? tr(TextId::MsgWirelessModule) : tr(TextId::MsgWiFiNetworks);
     }
     const char *notice() const override {
-        if (page == Page::Password) return tr(TextId::MsgChooseAndAddEachCharacter);
         if (page == Page::Scan) return link().scanning() ? tr(TextId::MsgScanning) : tr(TextId::MsgSelectANetwork);
         if (link().notice()) return link().notice();
         return link().state() == Link::State::On ? nullptr : tr(TextId::MsgDisconnectSwdDebuggerBeforeEnabling);
     }
     unsigned count() const override {
         if (page == Page::Main) return unsigned(MainCount) - (showDevelopment_ ? 0U : 2U);
-        return page == Page::Scan ? 1 + link().networkCount() : unsigned(PasswordCount);
+        return page == Page::Scan ? 1 + link().networkCount() : 0;
     }
     Row mainRow(unsigned index) const {
         return Row(index + unsigned(!showDevelopment_ && index >= WirelessSwd));
@@ -64,11 +70,11 @@ public:
         return unsigned(row) - unsigned(!showDevelopment_ && row > WirelessSwd);
     }
     PropertyKind kind(unsigned row) const override {
-        if (page == Page::Password) return row == Character ? PropertyKind::Number : PropertyKind::Action;
         if (page == Page::Scan) return PropertyKind::Action;
         const auto item = mainRow(row);
         if (item == Power) return PropertyKind::Action;
         if (link().state() != Link::State::On && item != Utc) return PropertyKind::Info;
+        if (item == Phone) return PropertyKind::Action;
         switch (item) {
         case Wifi: case Idle: return PropertyKind::Choice;
         case TxPower: return link().status().wifiPower ? PropertyKind::Choice : PropertyKind::Info;
@@ -80,18 +86,16 @@ public:
     }
     TextId nameId(unsigned row) const override {
         using T = TextId;
-        static constexpr T names[] = {T::CompanionPower, T::CompanionWirelessSwd, T::CompanionWifiMode, T::CompanionTxPower,
+        static constexpr T names[] = {T::CompanionPower, T::ForkConnectPhone, T::CompanionWirelessSwd, T::CompanionWifiMode, T::CompanionTxPower,
             T::CompanionWifiSignal, T::CompanionFindNetworks, T::CompanionWifiScpi, T::CompanionBluetooth,
             T::CompanionBleSignal, T::CompanionSleepIdle, T::CompanionSyncTime,
             T::CompanionUtc, T::CompanionNetwork, T::CompanionAddress, T::CompanionApPassword, T::CompanionBlePin, T::CompanionDevelopment};
-        static constexpr T actions[] = {T::CompanionCharacter, T::CompanionAddCharacter, T::CompanionDeleteLast, T::CompanionConnect};
         if (page == Page::Main) {
             if (row >= count()) return T::Count;
             const auto item = mainRow(row);
             return item == WifiSignal && link().status().mode == Mode::AccessPoint ? T::CompanionApSignal : names[item];
         }
-        if (page == Page::Scan) return row ? T::Count : T::MsgScanAgain; // A network's own name: name().
-        return row < PasswordCount ? actions[row] : T::Count;
+        return page == Page::Scan && !row ? T::MsgScanAgain : T::Count; // A network's own name: name().
     }
     void name(unsigned row, char *out, size_t size) const override {
         const auto *n = page == Page::Scan && row ? link().network(row - 1) : nullptr;
@@ -104,11 +108,6 @@ public:
             if (const auto *n = row ? link().network(row - 1) : nullptr)
                 i18n::format<TextId::CompanionNetworkSignal>(out, size, tr(n->secure ? TextId::CompanionSecured : TextId::CompanionOpen),
                                                              i18n::Integer(n->signal));
-            return;
-        }
-        if (page == Page::Password) {
-            if (row == Character) std::snprintf(out, size, "%c", char(character));
-            if (row == AddCharacter) i18n::format<TextId::CompanionCharacters>(out, size, i18n::Integer(long(length)));
             return;
         }
         const auto &status = link().status();
@@ -129,8 +128,7 @@ public:
             switch (item) {
             case Network: std::snprintf(out, size, "%s", status.ssid); break;
             case Address:
-                if (status.ip) std::snprintf(out, size, "%u.%u.%u.%u", unsigned(status.ip >> 24),
-                    unsigned(status.ip >> 16 & 255), unsigned(status.ip >> 8 & 255), unsigned(status.ip & 255));
+                if (status.ip) ipv4(status.ip, out, size);
                 else i18n::copy(out, size, status.flags & Flag::Joining ? TextId::CompanionConnecting : TextId::CompanionOffline);
                 break;
             case ApPassword: std::snprintf(out, size, "%s", status.apPassword); break;
@@ -190,19 +188,14 @@ public:
         default: return false;
         }
     }
-    int32_t number(unsigned) const override { return character; }
-    void setNumber(unsigned, int32_t value) override { character = std::clamp<int32_t>(value, 32, 126); }
-    void adjust(unsigned row, int steps) override { setNumber(row, character + steps); }
-    int coarseStep(unsigned) const override { return 10; }
-    void clearPassword() { std::memset(password, 0, sizeof password); length = 0; character = 'a'; }
+    void clearPassword() { keyboard.clear(); }
+    ui::Keyboard keyboard; // The Wi-Fi password as typed (Page::Password).
     static Link &link() { return companion::link(); }
     uint32_t now = 0;
     Page page = Page::Main;
     unsigned chosenNetwork = 0;
-    int32_t character = 'a';
+    char chosenSsid[companion::SsidBytes + 1]{}; // A new scan may put another network at chosenNetwork.
     unsigned rendered = 0;
-    char password[companion::PasswordBytes + 1]{};
-    uint8_t length = 0;
 
 private:
     const bool showDevelopment_ = companion::Uart::debugAllowed();
@@ -231,6 +224,44 @@ void ApplicationController::companionKeys(uint32_t keys, uint32_t now) {
     auto &link = companion::link();
     link.activity();
     auto &menu = rows();
+    if (menu.page == Page::Password) { // The keyboard: arrows move, MENU types, F1 layer, F2 delete, F3 connect, F4 back.
+        auto &keyboard = menu.keyboard;
+        if (keys & Keypad::F4) {
+            menu.clearPassword();
+            menu.page = Page::Scan;
+            navigator_.reset(menu.chosenNetwork + 1);
+        } else if (keys & Keypad::F3) {
+            const auto *network = link.network(menu.chosenNetwork);
+            if (!network || std::strcmp(network->ssid, menu.chosenSsid)) { // The list changed: choose again.
+                menu.clearPassword();
+                menu.page = Page::Scan;
+                navigator_.reset();
+                view_.notify(Tooltip::Unavailable, tr(TextId::MsgSelectANetwork), now);
+            } else if (keyboard.length() < companion::MinPasswordBytes)
+                view_.notify(Tooltip::Unavailable, tr(TextId::MsgUseAtLeast8Characters), now);
+            else if (link.join(menu.chosenNetwork, keyboard.text())) {
+                menu.clearPassword();
+                menu.page = Page::Main;
+                navigator_.reset(menu.mainIndex(Menu::Networks));
+            } else view_.notify(Tooltip::Unavailable, tr(TextId::MsgCompanionCommandUnavailable), now);
+        } else if (keys & Keypad::F2) keyboard.erase();
+        else if (keys & Keypad::F1) keyboard.nextLayer();
+        else if (keys & Keypad::Menu) keyboard.add();
+        else if (keys & Keypad::Left) keyboard.move(-1, 0);
+        else if (keys & Keypad::Right) keyboard.move(1, 0);
+        else if (keys & Keypad::Up) keyboard.move(0, -1);
+        else if (keys & Keypad::Down) keyboard.move(0, 1);
+        else return;
+        showCompanion();
+        return;
+    }
+    if (menu.page == Page::Phone) { // Any of the menu's own keys leaves it.
+        if (!(keys & (Keypad::F4 | Keypad::Left | Keypad::Menu))) return;
+        menu.page = Page::Main;
+        navigator_.reset(menu.mainIndex(Menu::Phone));
+        showCompanion();
+        return;
+    }
     const auto result = navigator_.keys(keys, menu);
     if (result == Outcome::Back) {
         menu.clearPassword();
@@ -241,14 +272,15 @@ void ApplicationController::companionKeys(uint32_t keys, uint32_t now) {
             showSettings();
             return;
         }
-        menu.page = menu.page == Page::Password ? Page::Scan : Page::Main;
-        navigator_.reset(menu.page == Page::Scan ? menu.chosenNetwork + 1 : menu.mainIndex(Menu::Networks));
+        menu.page = Page::Main; // From the networks: the keyboard and Connect phone take their own keys.
+        navigator_.reset(menu.mainIndex(Menu::Networks));
     } else if (result == Outcome::Activate) {
         const unsigned row = navigator_.row();
         bool accepted = true;
         if (menu.page == Page::Main) {
             const auto item = menu.mainRow(row);
             if (item == Menu::Power) companionPower(now); // Refused: its own notice.
+            if (item == Menu::Phone) menu.page = Page::Phone;
             if (item == Menu::WirelessSwd) accepted = link.request(Command::PrepareSwd);
             if (item == Menu::Networks) {
                 accepted = link.request(Command::Scan);
@@ -259,6 +291,7 @@ void ApplicationController::companionKeys(uint32_t keys, uint32_t now) {
             if (!row) accepted = link.request(Command::Scan);
             else if (const auto *network = link.network(row - 1)) {
                 menu.chosenNetwork = row - 1;
+                std::snprintf(menu.chosenSsid, sizeof menu.chosenSsid, "%s", network->ssid);
                 if (network->secure) {
                     menu.clearPassword(); menu.page = Page::Password; navigator_.reset();
                 } else {
@@ -266,24 +299,42 @@ void ApplicationController::companionKeys(uint32_t keys, uint32_t now) {
                     if (accepted) { menu.page = Page::Main; navigator_.reset(menu.mainIndex(Menu::Networks)); }
                 }
             }
-        } else if (row == Menu::AddCharacter) {
-            if (menu.length < companion::PasswordBytes) {
-                menu.password[menu.length++] = char(menu.character);
-                menu.password[menu.length] = 0;
-            }
-        } else if (row == Menu::DeleteCharacter) {
-            if (menu.length) menu.password[--menu.length] = 0;
-        } else if (row == Menu::Connect) {
-            accepted = link.join(menu.chosenNetwork, menu.password);
-            if (accepted) {
-                menu.clearPassword(); menu.page = Page::Main; navigator_.reset(menu.mainIndex(Menu::Networks));
-            } else if (menu.length < 8) {
-                view_.notify(Tooltip::Unavailable, tr(TextId::MsgUseAtLeast8Characters), now);
-                return;
-            }
         }
         if (!accepted) view_.notify(Tooltip::Unavailable, tr(TextId::MsgCompanionCommandUnavailable), now);
     } else if (result == Outcome::Refused) view_.notify(Tooltip::Unavailable, tr(TextId::MsgCompanionCommandUnavailable), now);
+    showCompanion();
+}
+void ApplicationController::companionSoftKeys(ui::SoftKeys &keys) const {
+    if (!companionTyping()) return;
+    const auto &keyboard = rows().keyboard;
+    keys.keys[0] = {keyboard.nextLayerName(), "", true};
+    keys.keys[1] = {TextId::CompanionDeleteLast, "", keyboard.length() != 0};
+    keys.keys[2] = {TextId::CompanionConnect, "", true};
+}
+bool ApplicationController::companionTyping() const {
+    return panel_ == Panel::Companion && rows().page == CompanionRows::Page::Password;
+}
+void ApplicationController::showCompanion() {
+    using Page = CompanionRows::Page;
+    auto &menu = rows();
+    auto &link = companion::link();
+    const auto &status = link.status();
+    const bool on = link.state() == Link::State::On;
+    if (menu.page == Page::Password) {
+        view_.passwordKeyboard(menu.keyboard, menu.chosenSsid);
+        return;
+    }
+    if (menu.page == Page::Phone) {
+        // Access point: the code joins the module's own network. Station with an address: it opens the
+        // web admin on a phone in the same network.
+        char code[192] = "", address[24] = "";
+        if (on && status.ip) ipv4(status.ip, address, sizeof address);
+        const bool accessPoint = on && status.mode == Mode::AccessPoint;
+        if (accessPoint) ui::QrCode::wifi(code, sizeof code, status.ssid, status.apPassword);
+        else if (on && status.mode == Mode::Station && status.ip) std::snprintf(code, sizeof code, "http://%s/", address);
+        view_.connectPhone(code, on ? status.ssid : "", accessPoint ? status.apPassword : nullptr, address);
+        return;
+    }
     view_.properties(menu, navigator_);
 }
 bool ApplicationController::companionPower(uint32_t now) {
@@ -354,12 +405,12 @@ void ApplicationController::serviceCompanion(uint32_t now, scpi::Engine &engine)
     const bool nextSecond = utc ? utc != previous :
         link.state() == companion::Link::State::On && now / 1000 != menu.now / 1000;
     menu.now = now;
-    if (panel_ != Panel::Companion && menu.length) menu.clearPassword();
+    if (panel_ != Panel::Companion && menu.keyboard.length()) menu.clearPassword();
     if (panel_ == Panel::Companion && (menu.rendered != link.revision() ||
         (nextSecond && menu.page == CompanionRows::Page::Main && navigator_.mode() == ui::PropertyNavigator::Mode::Browse))) {
         if (navigator_.row() >= menu.count()) navigator_.reset();
         menu.rendered = link.revision();
-        view_.properties(menu, navigator_);
+        showCompanion();
     }
     if (quickWifi_ && quickWifiRevision_ != link.revision()) refreshSoftKeys(); // Awake, asleep, a new mode.
 }

@@ -111,7 +111,7 @@ bool Link::request(Command command, const uint8_t *data, size_t size) {
 bool Link::join(unsigned index, const char *password) {
     const auto *target = network(index);
     const unsigned secret = std::strlen(password);
-    if (!target || secret > PasswordBytes || (target->secure && secret < 8)) return false;
+    if (!target || secret > PasswordBytes || (target->secure && secret < MinPasswordBytes)) return false;
     const unsigned size = std::strlen(target->ssid);
     uint8_t data[SsidBytes + PasswordBytes + 1];
     data[0] = size;
@@ -239,7 +239,7 @@ void Link::accept(const Frame &frame, uint32_t now, InstrumentUsb &usb) {
             if (next.mode == Mode::AccessPoint) {
                 if (offset == frame.size) return;
                 const unsigned length = frame.data[offset++];
-                if (length < 8 || length > PasswordBytes || length > frame.size - offset) return;
+                if (length < MinPasswordBytes || length > PasswordBytes || length > frame.size - offset) return;
                 std::memcpy(next.apPassword, frame.data + offset, length);
                 offset += length;
             }

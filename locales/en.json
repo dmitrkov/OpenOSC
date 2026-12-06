@@ -1321,6 +1321,7 @@
         "companion_wifi_mode": "Wi-Fi mode",
         "companion_tx_power": "Wi-Fi TX power",
         "companion_find_networks": "Find Wi-Fi networks",
+        "fork_connect_phone": "Connect phone",
         "companion_wifi_scpi": "Wi-Fi SCPI",
         "companion_bluetooth": "Bluetooth LE",
         "companion_sleep_idle": "Sleep when idle",

@@ -162,7 +162,7 @@ bool Network::mode(Mode value, uint32_t now) {
 
 bool Network::join(const char *ssid, const char *password, uint32_t now) {
     const size_t size = std::strlen(ssid), secret = std::strlen(password);
-    if (!size || size > SsidBytes || secret > PasswordBytes || (secret && secret < 8)) return false;
+    if (!size || size > SsidBytes || secret > PasswordBytes || (secret && secret < MinPasswordBytes)) return false;
     std::memcpy(ssid_, ssid, size + 1);
     std::memcpy(password_, password, secret + 1);
     return mode(Mode::Station, now) &&
