@@ -27,7 +27,7 @@ board = board_config.load(env.subst("$BOARD"))
 image_kind = env.GetProjectOption("custom_openosc_image")
 generated = Path(env.subst("$BUILD_DIR")) / "generated"
 try:
-    boot_splash.generate(root, generated / "boot_splash_images.hpp", image_kind == "application")
+    boot_splash.generate(root, generated / "boot_splash_images.hpp")
 except (OSError, ValueError) as error:
     sys.exit(f"Boot splash: {error}")
 env.Append(CPPPATH=[str(generated)])
