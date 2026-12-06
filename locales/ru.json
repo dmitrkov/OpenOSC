@@ -543,6 +543,7 @@
         "msg_development_mode_keeps_power_on": "Режим разработки не даёт выключиться",
         "msg_use_at_least_8_characters": "Не менее 8 символов",
         "msg_companion_command_unavailable": "Команда модуля недоступна",
+        "msg_battery_too_low_for_the_companion": "Батарея слишком разряжена для модуля",
         "msg_unit": "Единица",
         "msg_main": "Главный",
         "msg_generator_fault_switch_it_off_and_on": "Сбой генератора: выключите и включите его",

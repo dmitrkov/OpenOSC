@@ -948,6 +948,7 @@
     "msg_development_mode_keeps_power_on": "Entwicklermodus verhindert automatische Abschaltung",
     "msg_use_at_least_8_characters": "Mindestens 8 Zeichen verwenden",
     "msg_companion_command_unavailable": "Companion-Befehl nicht verfügbar",
+    "msg_battery_too_low_for_the_companion": "Akku zu schwach für den Companion",
     "msg_unit": "Einheit",
     "msg_main": "Hauptansicht",
     "msg_generator_fault_switch_it_off_and_on": "Generatorfehler: aus- und wieder einschalten",

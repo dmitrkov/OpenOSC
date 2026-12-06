@@ -360,6 +360,70 @@ void test_window_millivolts_raw_and_untrimmed() {
     TEST_ASSERT_EQUAL_UINT16(3380, gauge.windowMillivolts());
     TEST_ASSERT_GREATER_THAN_UINT16(3380, gauge.state().millivolts);
 }
+// The companion's verdict (fork #22): LowWindows windows under CompanionMv, before the low verdict.
+void test_companion_low_after_its_windows() {
+    auto gauge = onBattery();
+    feed(gauge, 3600, 2);
+    feed(gauge, BatteryGauge::CompanionMv - 50, BatteryGauge::LowWindows - 1);
+    TEST_ASSERT_FALSE(gauge.state().companionLow);
+    feed(gauge, BatteryGauge::CompanionMv - 50, 1);
+    TEST_ASSERT_TRUE(gauge.state().companionLow);
+    TEST_ASSERT_FALSE(gauge.state().low);
+}
+// A start-up sag of one window never makes it, and the cell above CompanionMv after it keeps the companion.
+void test_companion_start_sag_ignored() {
+    auto gauge = onBattery();
+    feed(gauge, BatteryGauge::CompanionMv - 200, 1);
+    feed(gauge, BatteryGauge::CompanionMv + 20, 10);
+    TEST_ASSERT_FALSE(gauge.state().companionLow);
+}
+// It ends after LowWindows windows at CompanionMv + CompanionHysteresisMv or more.
+void test_companion_clears_past_its_hysteresis() {
+    auto gauge = onBattery();
+    feed(gauge, BatteryGauge::CompanionMv - 50, BatteryGauge::LowWindows);
+    feed(gauge, BatteryGauge::CompanionMv + BatteryGauge::CompanionHysteresisMv - 10, 10);
+    TEST_ASSERT_TRUE(gauge.state().companionLow);
+    feed(gauge, BatteryGauge::CompanionMv + BatteryGauge::CompanionHysteresisMv, BatteryGauge::LowWindows - 1);
+    TEST_ASSERT_TRUE(gauge.state().companionLow);
+    feed(gauge, BatteryGauge::CompanionMv + BatteryGauge::CompanionHysteresisMv, 1);
+    TEST_ASSERT_FALSE(gauge.state().companionLow);
+}
+// On the factory scale, as the low verdict: no display trim moves it.
+void test_companion_ignores_trim() {
+    const int offsets[] = {-BatteryGauge::TrimOffsetMv, BatteryGauge::TrimOffsetMv};
+    for (int offset : offsets) {
+        auto gauge = onBattery();
+        gauge.trim(0, offset);
+        feed(gauge, BatteryGauge::CompanionMv - 50, BatteryGauge::LowWindows);
+        TEST_ASSERT_TRUE(gauge.state().companionLow);
+        feed(gauge, BatteryGauge::CompanionMv + BatteryGauge::CompanionHysteresisMv + 50, BatteryGauge::LowWindows);
+        TEST_ASSERT_FALSE(gauge.state().companionLow);
+    }
+}
+// Unlike the low verdict, charging neither ends nor prevents it: the companion hangs on the cell, and a flat
+// cell on precharge cannot power it (also with PC9 stuck high on battery, GitHub #23).
+void test_charging_keeps_companion_verdict() {
+    auto gauge = onBattery();
+    feed(gauge, BatteryGauge::CompanionMv - 50, BatteryGauge::LowWindows);
+    TEST_ASSERT_TRUE(gauge.state().companionLow);
+    pins(gauge, true, false);
+    feed(gauge, BatteryGauge::CompanionMv - 50, 1);
+    TEST_ASSERT_TRUE(gauge.state().companionLow);
+    TEST_ASSERT_FALSE(gauge.state().low);
+    BatteryGauge charging;
+    pins(charging, true, false);
+    feed(charging, 3200, BatteryGauge::LowWindows);
+    TEST_ASSERT_TRUE(charging.state().companionLow);
+    feed(charging, BatteryGauge::CompanionMv + BatteryGauge::CompanionHysteresisMv, BatteryGauge::LowWindows);
+    TEST_ASSERT_FALSE(charging.state().companionLow);
+}
+// PC9 high with no cell on PC4 (USB only): no verdict.
+void test_no_cell_never_companion_low() {
+    BatteryGauge gauge;
+    pins(gauge, true, true);
+    feed(gauge, BatteryGauge::NoCellMv - 200, 4 * BatteryGauge::LowWindows);
+    TEST_ASSERT_FALSE(gauge.state().companionLow);
+}
 
 int main() {
     UNITY_BEGIN();
@@ -390,5 +454,11 @@ int main() {
     RUN_TEST(test_no_cell_window_breaks_critical_run);
     RUN_TEST(test_warning_again_after_recovery);
     RUN_TEST(test_window_millivolts_raw_and_untrimmed);
+    RUN_TEST(test_companion_low_after_its_windows);
+    RUN_TEST(test_companion_start_sag_ignored);
+    RUN_TEST(test_companion_clears_past_its_hysteresis);
+    RUN_TEST(test_companion_ignores_trim);
+    RUN_TEST(test_charging_keeps_companion_verdict);
+    RUN_TEST(test_no_cell_never_companion_low);
     return UNITY_END();
 }

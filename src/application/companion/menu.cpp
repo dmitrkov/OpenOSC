@@ -292,6 +292,10 @@ bool ApplicationController::companionPower(uint32_t now) {
         view_.notify(Tooltip::Unavailable, tr(TextId::MsgDevelopmentModeKeepsPowerOn), now);
         return false;
     }
+    if (!link.active() && battery_.state().companionLow) {
+        view_.notify(Tooltip::Unavailable, tr(TextId::MsgBatteryTooLowForTheCompanion), now);
+        return false;
+    }
     if (link.active() ? link.stop() : link.start()) return true;
     view_.notify(Tooltip::Unavailable, tr(TextId::MsgCompanionCommandUnavailable), now);
     return false;
@@ -326,6 +330,12 @@ bool ApplicationController::quickWifi(uint32_t keys, uint32_t now) {
 }
 void ApplicationController::serviceCompanion(uint32_t now, scpi::Engine &engine) {
     auto &link = companion::link();
+    // A cell too low for the companion puts it to sleep; it stays asleep until woken (fork #22). Only once On:
+    // its Hello has brought the status, so Development Mode is known and keeps it on, as against the power key.
+    // Wireless SWD (State::Debug) is left alone too.
+    if (battery_.state().companionLow && link.state() == companion::Link::State::On &&
+        !link.status().developmentEnabled && link.stop())
+        view_.notify(Tooltip::Critical, tr(TextId::MsgBatteryTooLowForTheCompanion), now);
     if (panel_ != Panel::Companion && !link.needsService(now)) return;
     const bool storageReady = uiReady_ && fs_.mounted() && shutdown_ == Shutdown::None && !recoveryPending_;
     // No writer of a .TMP runs while the web may delete or download one (fork #19).
