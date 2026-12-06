@@ -13,8 +13,7 @@
 #include "openosc/ui/editors/property_list.hpp"
 #include "openosc/ui/settings/view.hpp"
 #include "openosc/ui/components/choice_popup.hpp"
-#include "openosc/ui/components/keyboard_view.hpp"
-#include "openosc/ui/components/qr_code.hpp"
+#include "openosc/ui/editors/keyboard.hpp"
 #include "openosc/ui/components/battery_indicator.hpp"
 #include "openosc/ui/components/record_overview.hpp"
 #include "openosc/ui/images/browser.hpp"
@@ -183,8 +182,6 @@ private:
     // cards keep the screen's colours, as under the decoder, Bode or Remote).
     const ui::MenuPalette *menuKeys() const;
     ui::ChoicePopup choicePopup_;
-    ui::KeyboardView keyboardView_;
-    ui::QrCode qrCode_;
     ui::GeneratorPreview draftPreview_;
     lv_obj_t *draftPreviewObject_ = nullptr;
     ui::MenuContent menuContent_;
