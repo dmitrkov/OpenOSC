@@ -61,6 +61,7 @@ bool BlockDevice::prepareFormat() {
     // The user already confirmed formatting. The old journal stops here; its marker goes right before
     // the first block of the new volume is written (writeBlock): a cut before that keeps the old volume.
     journal_.disarm();
+    blocked_ = false; // A journal the start refused ("FORMAT INTERRUPTED"): FORMAT is the way out.
     formatMarkPending_ = true;
     cacheValid_ = false;
     visibleBytes_ = BlockJournal::StockDiskBytes;

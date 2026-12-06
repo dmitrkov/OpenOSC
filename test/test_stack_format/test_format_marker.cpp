@@ -72,6 +72,14 @@ void setUp() {
         auto stack = test::mounted();
         TEST_ASSERT_TRUE(test::writeFile(Kept, Text, sizeof Text));
     }
+    // The new volume's boot sector would equal the old one (the host's FatFs dates every volume alike):
+    // another serial number (BS_VolID, bytes 39-42), taken over once here, so a start that took a
+    // half-made volume over would show (its erases).
+    test::nor.bytes[39] ^= 0x5a;
+    {
+        test::Stack stack;
+        TEST_ASSERT_TRUE(stack.diskReady && stack.disk.journaled());
+    }
     old = test::nor.bytes;
 }
 void tearDown() {}
@@ -103,10 +111,33 @@ void test_a_cut_anywhere_keeps_the_old_volume_or_is_reported() {
                 outcomes[2], outcomes[3], 2 * operations);
     TEST_ASSERT_GREATER_THAN_UINT(0, outcomes[unsigned(Outcome::Old)]);
     TEST_ASSERT_GREATER_THAN_UINT(0, outcomes[unsigned(Outcome::Interrupted)]);
+    // Without the journal only by a cut in the marker's erase or program, whole or torn: 4 cuts at most.
+    TEST_ASSERT_LESS_OR_EQUAL_UINT(4, outcomes[unsigned(Outcome::Unprotected)]);
+}
+
+// The way out of "FORMAT INTERRUPTED": FORMAT again, on the disk the start refused.
+void test_an_interrupted_format_is_formatted_again() {
+    for (unsigned cut = 0;; ++cut) { // The first cut that the next start reports.
+        TEST_ASSERT_LESS_THAN_UINT(100, cut);
+        formatCut(int(cut), false);
+        test::Stack stack;
+        if (!stack.diskReady) break;
+    }
+    bool complete = false;
+    {
+        test::Stack stack;
+        TEST_ASSERT_FALSE(stack.diskReady); // "FORMAT INTERRUPTED".
+        Formatter formatter(stack.disk, stack.fs);
+        if (formatter.begin()) while (formatter.busy()) formatter.service();
+        complete = formatter.state() == Formatter::State::Complete;
+    }
+    TEST_ASSERT_TRUE(complete);
+    TEST_ASSERT_EQUAL(int(Outcome::New), int(restart("formatted again")));
 }
 
 int main(int, char**) {
     UNITY_BEGIN();
+    RUN_TEST(test_an_interrupted_format_is_formatted_again);
     RUN_TEST(test_a_cut_right_after_the_confirmation_keeps_the_old_volume);
     RUN_TEST(test_a_whole_format_makes_the_new_volume);
     RUN_TEST(test_a_cut_anywhere_keeps_the_old_volume_or_is_reported);
