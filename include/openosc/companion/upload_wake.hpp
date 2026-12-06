@@ -11,16 +11,19 @@ namespace openosc::companion {
 // A module the user woke, or touched since, is left alone. Quiet: the menu shows no "Waking" notice.
 class UploadWake {
 public:
-    static constexpr uint32_t RetryMs = 15 * 60 * 1000, NoNetworkMs = 60000, UnknownMs = 10000;
+    // MaxQuietMs: files that cannot go (a server failing again and again) do not keep it awake for long.
+    static constexpr uint32_t RetryMs = 15 * 60 * 1000, NoNetworkMs = 60000, UnknownMs = 10000, MaxQuietMs = 10 * 60 * 1000;
     enum class Phase : uint8_t { Asleep, Waking, Awake, Other }; // Other: stopping, Wireless SWD, no reply.
-    enum class Action : uint8_t { None, Wake, Sleep };
+    enum class Action : uint8_t { None, Wake, Sleep, Clock }; // Clock: ask the module for the time (#11).
     struct Input {
         uint32_t now;
         Phase phase;
         UploadState state; // The last one the module reported (kept while it sleeps).
         uint32_t published; // storage::publishedCount(): the files the module sends written so far.
-        bool address;       // The module has a network address.
+        bool address;       // The module has an address in Station mode (an access point has no internet).
         bool low;           // The battery is below the module's threshold (#22).
+        bool clockNeeded;   // The instrument has no time yet (developer 2026-12-06: set it at the start wake).
+        bool timeValid;     // The module has the time (Flag::TimeValid).
     };
     Action poll(const Input &in) {
         if (!started_) { // The instrument's start.
@@ -43,9 +46,13 @@ public:
             if (!quiet_) return Action::None;
             if (!awakeSeen_) { awakeSeen_ = true; awakeSince_ = in.now; }
             const uint32_t awake = in.now - awakeSince_;
-            const bool done = in.state == UploadState::Off || in.state == UploadState::Empty ||
-                              (in.state == UploadState::Unknown && awake >= UnknownMs) ||
-                              (in.state == UploadState::Pending && !in.address && awake >= NoNetworkMs);
+            if (in.clockNeeded && in.timeValid && !clockAsked_) return Action::Clock; // Until clockSent().
+            // A Station with an address gets the time from the internet within seconds; an access point not.
+            const bool clockWait = in.clockNeeded && in.address && awake < NoNetworkMs;
+            const bool done = (!clockWait && (in.state == UploadState::Off || in.state == UploadState::Empty ||
+                                              (in.state == UploadState::Unknown && awake >= UnknownMs) ||
+                                              (in.state == UploadState::Pending && !in.address && awake >= NoNetworkMs))) ||
+                              awake >= MaxQuietMs;
             if (!done) return Action::None;
             quiet_ = false;
             return Action::Sleep;
@@ -53,6 +60,7 @@ public:
         default: return Action::None;
         }
     }
+    void clockSent() { clockAsked_ = true; } // The link took the Clock request: once per wake.
     void user() { quiet_ = false; } // A key on the module's menu or power: the user's module from now on.
     bool quiet() const { return quiet_; }
 
@@ -60,10 +68,10 @@ private:
     Action wake(uint32_t now) {
         quiet_ = true;
         wokenAt_ = now;
-        awakeSeen_ = false;
+        awakeSeen_ = clockAsked_ = false;
         return Action::Wake;
     }
-    bool started_ = false, quiet_ = false, awakeSeen_ = false;
+    bool started_ = false, quiet_ = false, awakeSeen_ = false, clockAsked_ = false;
     uint32_t seen_ = 0, wokenAt_ = 0, awakeSince_ = 0;
 };
 } // namespace openosc::companion

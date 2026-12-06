@@ -429,9 +429,12 @@ void ApplicationController::serviceCompanion(uint32_t now, scpi::Engine &engine)
         const auto phase = state == State::Off ? Phase::Asleep : state == State::Starting ? Phase::Waking
                          : state == State::On ? Phase::Awake : Phase::Other;
         const auto action = uploadWake.poll({now, phase, link.status().upload, storage::publishedCount(),
-                                             link.status().ip != 0, battery_.state().companionLow});
+                                             link.status().mode == Mode::Station && link.status().ip != 0,
+                                             battery_.state().companionLow, !link.time(now),
+                                             bool(link.status().flags & Flag::TimeValid)});
         if (action == companion::UploadWake::Action::Wake) link.start(true);
         else if (action == companion::UploadWake::Action::Sleep) link.stop();
+        else if (action == companion::UploadWake::Action::Clock && link.request(Command::Clock)) uploadWake.clockSent();
     }
     if (panel_ != Panel::Companion && !link.needsService(now)) return;
     const bool storageReady = uiReady_ && fs_.mounted() && shutdown_ == Shutdown::None && !recoveryPending_;
