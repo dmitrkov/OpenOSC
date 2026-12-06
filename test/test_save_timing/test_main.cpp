@@ -85,8 +85,29 @@ void test_the_counter_wrapping_does_not_hold_the_save() {
     TEST_ASSERT_TRUE(timing.due(start + 120000));
 }
 
+// A save held back for weeks (a DMM log the whole time): due as soon as it may run, not 24.8 days later.
+void test_a_save_held_back_for_weeks_is_still_due() {
+    SaveTiming timing;
+    timing.changed(1000);
+    TEST_ASSERT_TRUE(timing.due(1000 + 30u * 24 * 3600 * 1000));
+    timing.saved(false, 2000);
+    TEST_ASSERT_TRUE(timing.due(2000 + 30u * 24 * 3600 * 1000));
+}
+
+// A change stamped a few milliseconds after the pass's `now` (a handler that reads the clock itself,
+// remote/backend.cpp): not 49 days ago, so not due at once.
+void test_a_change_stamped_after_now_is_not_due_at_once() {
+    SaveTiming timing;
+    timing.changed(1000005);
+    TEST_ASSERT_FALSE(timing.due(1000000));
+    TEST_ASSERT_FALSE(timing.due(1000005 + 119999));
+    TEST_ASSERT_TRUE(timing.due(1000005 + 120000));
+}
+
 int main(int, char**) {
     UNITY_BEGIN();
+    RUN_TEST(test_a_change_stamped_after_now_is_not_due_at_once);
+    RUN_TEST(test_a_save_held_back_for_weeks_is_still_due);
     RUN_TEST(test_nothing_changed_is_never_due);
     RUN_TEST(test_one_change_is_due_two_minutes_later);
     RUN_TEST(test_each_change_restarts_the_quiet_time);

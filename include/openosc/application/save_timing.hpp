@@ -26,18 +26,25 @@ public:
     void clear() { waiting_ = due_ = retrying_ = false; }
     bool due(uint32_t now) const {
         if (!waiting_) return false;
-        if (retrying_) return int32_t(now - retryAt_) >= 0;
-        return due_ || int32_t(now - last_) >= int32_t(QuietMs) || int32_t(now - first_) >= int32_t(LatestMs);
+        if (retrying_) return since(now, failedAt_) >= RetryMs;
+        return due_ || since(now, last_) >= QuietMs || since(now, first_) >= LatestMs;
     }
     void saved(bool ok, uint32_t now) {
         if (ok) { clear(); return; }
         retrying_ = true;
         due_ = false;
-        retryAt_ = now + RetryMs;
+        failedAt_ = now;
     }
 
 private:
+    // Elapsed time across the counter's wrap, for waits up to ~49 days; a stamp up to AheadMs after `now`
+    // (a handler that read the clock after the pass did) has not elapsed at all.
+    static constexpr uint32_t AheadMs = 3600000;
+    static uint32_t since(uint32_t now, uint32_t stamp) {
+        const uint32_t elapsed = now - stamp;
+        return elapsed > 0u - AheadMs ? 0 : elapsed;
+    }
     bool waiting_ = false, due_ = false, retrying_ = false;
-    uint32_t first_ = 0, last_ = 0, retryAt_ = 0;
+    uint32_t first_ = 0, last_ = 0, failedAt_ = 0;
 };
 } // namespace openosc
