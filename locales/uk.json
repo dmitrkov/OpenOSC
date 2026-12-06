@@ -427,6 +427,7 @@
         "trend_average_at_overload": "{time}  сер. {value}  OL",
         "msg_low_battery_power_off_in_20_seconds": "Батарея розряджена: вимкнення через 20 с",
         "msg_supply_dip_battery_mv": "Просідання живлення (PVD): батарея {millivolts} mV",
+        "msg_battery_critical_power_off": "Батарея критично розряджена: вимкнення",
         "msg_idle_power_off_in_20_seconds": "Простій: вимкнення через 20 с",
         "msg_screenshot_usb_screen_transfer_in_progress": "Знімок: іде передавання екрана через USB",
         "msg_screenshot_acquisition_busy": "Знімок: триває збір даних",

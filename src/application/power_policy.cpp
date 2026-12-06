@@ -34,18 +34,20 @@ bool ApplicationController::measurementActivity() {
 bool ApplicationController::servicePower(uint32_t keys,uint32_t now,bool measured) {
     battery_.poll(now);
     if (uiReady_) { view_.batteryDisplay(prefs_.batteryDisplay); view_.battery(battery_.state()); }
-    if (battery_.takeSupplyDip() && uiReady_) {
-        char text[64];
-        i18n::format<TextId::MsgSupplyDipBatteryMv>(text, sizeof text, i18n::Integer(long(battery_.state().millivolts)));
-        view_.notify(Tooltip::Critical, text, now);
-    }
     // The idle level the key was pressed under, before its activity restores the working brightness.
     const bool wake=keys && prefs_.idle.wakeTakesKey(dimmed_,prefs_.brightness);
     if (keys) idle_.activity(now);
     if (shutdown_!=Shutdown::None) return wake;
     if (measured) idle_.measured(now); // The backlight and the idle power-off restart; no key is taken.
+    // Before the low warning: the warning, shown later in the same poll, takes the notice.
+    if (uiReady_ && battery_.state().measured && battery_.takeSupplyDip()) {
+        char text[128];
+        i18n::format<TextId::MsgSupplyDipBatteryMv>(text, sizeof text, i18n::Integer(long(battery_.windowMillivolts())));
+        view_.notify(Tooltip::Critical, text, now);
+    }
     const auto low=lowBattery_.poll(battery_.state(),now);
     if (low.warning && uiReady_) view_.notify(Tooltip::Critical, tr(TextId::MsgLowBatteryPowerOffIn20Seconds),now);
+    if (low.powerOff && battery_.state().critical && uiReady_) view_.notify(Tooltip::Critical, tr(TextId::MsgBatteryCriticalPowerOff),now);
     if (low.powerOff) {
         confirmAction_=ShutdownAction::PowerOff; requestShutdown(now); return wake;
     }

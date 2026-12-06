@@ -326,6 +326,40 @@ void test_critical_clears_with_low() {
     TEST_ASSERT_FALSE(gauge.state().critical);
     TEST_ASSERT_FALSE(gauge.state().low);
 }
+// PC9 high with no cell on PC4: a skipped window ends a critical run too, as it ends a low one.
+void test_no_cell_window_breaks_critical_run() {
+    BatteryGauge gauge;
+    pins(gauge, true, true);
+    feed(gauge, 3600, 2);
+    feed(gauge, BatteryGauge::CriticalMv - 50, BatteryGauge::CriticalWindows - 1);
+    feed(gauge, BatteryGauge::NoCellMv - 100, 1);
+    feed(gauge, BatteryGauge::CriticalMv - 50, 1);
+    TEST_ASSERT_FALSE(gauge.state().critical);
+}
+// A cell that recovers and runs low again gets the warning again.
+void test_warning_again_after_recovery() {
+    auto gauge = onBattery();
+    feed(gauge, 3600, 2);
+    feed(gauge, 3380, BatteryGauge::LowWindows);
+    LowBatteryPolicy policy;
+    TEST_ASSERT_TRUE(policy.poll(gauge.state(), 0).warning);
+    feed(gauge, BatteryGauge::LowMv + BatteryGauge::HysteresisMv, BatteryGauge::LowWindows);
+    TEST_ASSERT_FALSE(policy.poll(gauge.state(), 6000).warning);
+    feed(gauge, 3380, BatteryGauge::LowWindows);
+    const auto again = policy.poll(gauge.state(), 12000);
+    TEST_ASSERT_TRUE(again.warning);
+    TEST_ASSERT_FALSE(again.powerOff);
+}
+// The last raw window on the factory scale (the PVD notice reports it): no trim, no filter, 0 before one.
+void test_window_millivolts_raw_and_untrimmed() {
+    auto gauge = onBattery();
+    TEST_ASSERT_EQUAL_UINT16(0, gauge.windowMillivolts());
+    gauge.trim(100, 250);
+    feed(gauge, 3600, 4);
+    feed(gauge, 3380, 1);
+    TEST_ASSERT_EQUAL_UINT16(3380, gauge.windowMillivolts());
+    TEST_ASSERT_GREATER_THAN_UINT16(3380, gauge.state().millivolts);
+}
 
 int main() {
     UNITY_BEGIN();
@@ -353,5 +387,8 @@ int main() {
     RUN_TEST(test_critical_needs_consecutive_windows_under_it);
     RUN_TEST(test_charging_clears_critical);
     RUN_TEST(test_critical_clears_with_low);
+    RUN_TEST(test_no_cell_window_breaks_critical_run);
+    RUN_TEST(test_warning_again_after_recovery);
+    RUN_TEST(test_window_millivolts_raw_and_untrimmed);
     return UNITY_END();
 }

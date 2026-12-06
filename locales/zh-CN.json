@@ -274,6 +274,7 @@
         "trend_average_at_overload": "{time}  平均 {value}  OL",
         "msg_low_battery_power_off_in_20_seconds": "电量低：20 秒后关机",
         "msg_supply_dip_battery_mv": "电源电压下降 (PVD)：电池 {millivolts} mV",
+        "msg_battery_critical_power_off": "电量极低：关机",
         "msg_idle_power_off_in_20_seconds": "空闲：20 秒后关机",
         "msg_screenshot_usb_screen_transfer_in_progress": "截图：USB 正在传输屏幕",
         "msg_screenshot_acquisition_busy": "截图：采集繁忙",

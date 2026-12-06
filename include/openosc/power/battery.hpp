@@ -20,6 +20,8 @@ struct BatteryState {
 //   LowMv + HysteresisMv or more. With PC9 high, charging clears it at once and a window under NoCellMv (no
 //   cell on PC4) is skipped: it keeps a verdict made and ends the runs toward one. A start-up sag of one
 //   window, or the filter still settling from it, never makes the battery low.
+// - the critical verdict (fork #21) takes CriticalWindows consecutive raw windows under CriticalMv; it is also
+//   low, ends with the low verdict, and LowBatteryPolicy then powers off at once.
 // The instrument's display trim (Settings > Device > Power, GitHub #107) corrects the filtered value
 // for bars, volts and percent: shown = factory * (1000 + gain) / 1000 + offset. Set it against an
 // external meter to account for the PC4 divider and power path. The low verdict stays on the factory
@@ -45,6 +47,8 @@ public:
     }
 
     const BatteryState &state() const { return state_; }
+    // The last raw window on the factory scale, as the verdicts see it (no filter, no trim); 0 before one.
+    uint16_t windowMillivolts() const { return window_; }
     // PC9 has completed its first debounce: state().external is an observation from then on.
     bool externalKnown() const { return known_; }
     // A new trim shows at once on a measured level (no deadband, no new window); out of bounds: none.
@@ -72,7 +76,7 @@ public:
         sum_+=raw;
         if (++averaged_<Window) return;
         const int32_t mv=int32_t(sum_*AdcScaleMv/AdcScaleCounts/Window);
-        sum_=0; averaged_=0;
+        sum_=0; averaged_=0; window_=uint16_t(mv);
         filtered_=state_.measured ? filtered_+(mv*16-filtered_)/4 : mv*16; // 1/16 mV; about 8 s to settle.
         if (!state_.measured) unqualify();
         if (state_.external && !state_.full) unqualify(); // Charging: a flat cell on precharge reads under LowMv for minutes.
@@ -140,6 +144,7 @@ private:
     uint8_t candidate_=0,stable_=0,averaged_=0;
     int8_t gain_=0;
     int16_t offset_=0;
+    uint16_t window_=0;
     uint32_t sum_=0;
     int32_t filtered_=0;
     uint8_t lowRun_=0,clearRun_=0,criticalRun_=0;
