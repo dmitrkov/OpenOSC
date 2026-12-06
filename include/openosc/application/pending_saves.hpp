@@ -4,8 +4,8 @@
 
 namespace openosc {
 // The theme/plot and settings files waiting to be written. A NOR save stalls the main loop for up to
-// ~0.7 s: while running it waits until Settings closes or a minute has passed, and nobody uses the
-// device (ApplicationController::store, fork #18); ShutdownSequence (power key, low battery, auto off)
+// ~0.7 s: while running it waits until Settings closes or SaveTiming's quiet time has passed, and nobody
+// uses the device (ApplicationController::store, fork #18); ShutdownSequence (power key, low battery, auto off)
 // and the Recovery handoff save once (flush*).
 class PendingSaves {
 public:
