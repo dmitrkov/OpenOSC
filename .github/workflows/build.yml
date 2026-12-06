@@ -50,6 +50,7 @@ jobs:
           pio test -e native_zt706s
           pio test -e native_ui
           pio test -e native_storage
+          pio test -e native_nor
 
       - name: Check the main screens in every language
         run: python scripts/test_ui_screens.py

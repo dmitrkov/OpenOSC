@@ -43,6 +43,10 @@ private:
     bool reconcileStockRoot(const Volume& volume, uint8_t* scratch);
     bool removeStockLongName(uint32_t address, uint32_t entry, uint8_t* scratch);
     bool clearMetadata(uint32_t address);
+    bool clearSlots();
+    bool markVolume(uint32_t fingerprint);
+    bool takeOver(const Volume& volume);
+    bool finishTakeover(const Volume& volume);
     bool fail(const char* error);
     NorFlash& nor_;
     const char* error_ = nullptr;
