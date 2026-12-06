@@ -17,7 +17,7 @@ void interruptedFormat() {
     openosc::NorFlash nor;
     TEST_ASSERT_TRUE(nor.initialize());
     openosc::BlockJournal journal(nor);
-    TEST_ASSERT_TRUE(journal.prepareFormat());
+    TEST_ASSERT_TRUE(journal.markFormat());
 }
 } // namespace
 

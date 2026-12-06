@@ -57,6 +57,7 @@ private:
     uint32_t cached_ = 0, dirtyAt_ = 0, writtenAt_ = 0;
     uint32_t fatBegin_ = 0, fatEnd_ = 0; // Bytes of the FAT copies without the journal (0, 0: none).
     bool cacheValid_ = false, dirty_ = false, failedFlush_ = false, protectedFormat_ = false, blocked_ = false;
+    bool formatMarkPending_ = false; // FORMAT has not written a block yet: the old journal's marker stands.
 };
 void registerFatDevice(BlockDevice* device);
 }

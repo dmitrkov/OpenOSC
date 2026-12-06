@@ -25,7 +25,7 @@ void BlockDevice::fatRegion(uint64_t offset) {
     fatEnd_ = uint32_t(offset + (uint64_t(reserved) + uint64_t(scratch_[16]) * size) * bytes);
 }
 bool BlockDevice::initialize() {
-    cacheValid_ = dirty_ = failedFlush_ = protectedFormat_ = false;
+    cacheValid_ = dirty_ = failedFlush_ = protectedFormat_ = formatMarkPending_ = false;
     fatBegin_ = fatEnd_ = 0;
     visibleBytes_ = nor_.geometry().capacity;
     norWear = &wear_; // The journal's own erases (a replay) count too.
@@ -58,9 +58,11 @@ bool BlockDevice::initialize() {
 bool BlockDevice::prepareFormat() {
     if (owner_ != MediaOwner::Local || !sync()) return false;
     if (!journal_.supported()) return true;
-    // The user already confirmed formatting. Invalidate the old journal before changing the BPB.
-    blocked_ = !journal_.prepareFormat();
-    if (blocked_) return false;
+    // The user already confirmed formatting. The old journal stops here; its marker goes right before
+    // the first block of the new volume is written (writeBlock): a cut before that keeps the old volume.
+    journal_.disarm();
+    blocked_ = false; // A journal the start refused ("FORMAT INTERRUPTED"): FORMAT is the way out.
+    formatMarkPending_ = true;
     cacheValid_ = false;
     visibleBytes_ = BlockJournal::StockDiskBytes;
     sectorSize_ = BlockJournal::BlockBytes;
@@ -88,6 +90,11 @@ bool BlockDevice::writeBlock(uint32_t physical) {
             Watchdog::progress();
         }
         return false;
+    }
+    if (formatMarkPending_) { // FORMAT's first block (fork #34): the old marker can no longer stand.
+        blocked_ = !journal_.markFormat();
+        if (blocked_) return false;
+        formatMarkPending_ = false;
     }
     // A failure after the erase leaves the block blank: write the whole image again.
     bool written = false;

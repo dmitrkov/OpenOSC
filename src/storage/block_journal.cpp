@@ -204,9 +204,13 @@ bool BlockJournal::clearMetadata(uint32_t address) {
     return true;
 }
 
-bool BlockJournal::prepareFormat() {
-    if (!clearMetadata(MarkerAddress)) return false;
+void BlockJournal::disarm() {
     active_ = pending_ = rescan_ = false;
+    error_ = nullptr;
+}
+
+bool BlockJournal::markFormat() {
+    if (!clearMetadata(MarkerAddress)) return false;
     VolumeMarker marker{FormatMagic, 1, 0, 0};
     marker.crc = recordCrc(marker);
     if (!nor_.programPage(MarkerAddress, reinterpret_cast<const uint8_t*>(&marker), sizeof marker))
