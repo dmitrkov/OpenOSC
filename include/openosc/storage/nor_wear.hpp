@@ -31,12 +31,15 @@ public:
     // sector's typical erase; to be checked against the data sheet of the chip's JEDEC ID (fork #27).
     static constexpr uint32_t RatedErases = 100000;
     static constexpr uint32_t SlowMs = 200; // An erase this long is logged (a sign of wear).
+    // One verify miss can be a cut write or noise; a repeating one is the chip failing.
+    static constexpr uint32_t WarningErrors = 3;
     struct Summary {
         uint32_t total = 0, maxErases = 0, block = 0; // Erases counted, and the most of one block (its index).
         uint32_t errors = 0, slowestMs = 0, lost = 0; // Failed erases and programs; the longest erase; dropped.
         uint32_t percent() const { return uint32_t(uint64_t(maxErases) * 100 / RatedErases); } // Of the rating.
-        // Back up and plan a new chip: a block at 80 % of the rating, or any failed erase or program.
-        bool warning() const { return errors || maxErases >= RatedErases / 5 * 4; }
+        // Back up and plan a new chip: a block at 80 % of the rating, or WarningErrors failed erases or
+        // programs. Fewer errors show on the storage page only.
+        bool warning() const { return errors >= WarningErrors || maxErases >= RatedErases / 5 * 4; }
     };
     explicit NorWear(NorFlash &nor) : nor_(nor) {}
     // The counts in force, or new ones on an empty room. False: not counting (the chip is not 16 MiB
