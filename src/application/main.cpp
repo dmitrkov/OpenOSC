@@ -1,5 +1,6 @@
 #include "openosc/platform/watchdog.hpp"
 #include "openosc/platform/stack_guard.hpp"
+#include "openosc/platform/stack_depth.hpp"
 #include "openosc/platform/board.hpp"
 #include "openosc/platform/usb_trace.hpp"
 #include "openosc/platform/clocks.hpp"
@@ -32,6 +33,7 @@ private:
 int main() {
     using namespace openosc;
     StackGuard::arm(); // The lowest stack words, far below main's frame now; checked by the main loop.
+    StackDepth::paint(); // The rest below main's frame: SYSTem:STACk? tells how deep the stack has gone (fork).
     const bool bootFrame = Display::takeBootFrame();
     if (!Board::initialize(bootFrame)) Watchdog::fatal(boot_diagnostics.error);
     BootTiming::mark(BootTiming::Start);
