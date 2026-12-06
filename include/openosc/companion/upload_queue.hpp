@@ -105,13 +105,16 @@ private:
     uint32_t pause_ = First;
 };
 
-// An HTTP answer (0 or less: none, the network or a timeout). 408 and 429 (Telegram's rate limit), 5xx and
-// a redirect (the URL's fault, not the file's) wait; any other answer outside 2xx will not change: the
-// file is skipped and shown.
-enum class Outcome : uint8_t { Sent, Retry, Skip };
-inline Outcome classify(int status) {
+// An HTTP answer (0 or less: none, the network or a timeout) and its body. 408 and 429 (Telegram's rate
+// limit), 5xx and a redirect (the URL's fault) wait. Settings: the destination's settings are wrong (a token
+// 401/403/404, Telegram's "chat not found"), not the file: it waits for corrected settings (developer
+// 2026-12-06). Any other answer outside 2xx is about the file and will not change: skipped and shown.
+enum class Outcome : uint8_t { Sent, Retry, Skip, Settings };
+inline Outcome classify(int status, const char *body = nullptr) {
     if (status >= 200 && status < 300) return Outcome::Sent;
     if (status <= 0 || (status >= 300 && status < 400) || status == 408 || status == 429 || status >= 500) return Outcome::Retry;
+    if (status == 401 || status == 403 || status == 404 || (status == 400 && body && std::strstr(body, "chat not found")))
+        return Outcome::Settings;
     return Outcome::Skip;
 }
 

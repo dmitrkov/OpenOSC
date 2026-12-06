@@ -176,7 +176,8 @@ inline esp_err_t fileUpload(httpd_req_t *req, const Uploader::View &view) {
                   view.enabled ? States[unsigned(view.state) & 3] : "Off.", view.telegram ? "set" : "not set",
                   view.webhook ? "set" : "not set", (unsigned long)view.limitKb,
                   view.enabled && !view.online ? " Needs Station mode with a network." : "",
-                  view.stalled ? " Waiting for the next connection after three failed attempts." : "");
+                  view.settingsError ? " Waiting for corrected settings: see the last failure."
+                  : view.stalled ? " Waiting for the next connection after three failed attempts." : "");
     if (httpd_resp_sendstr_chunk(req, "<div class=\"row\"><h3>Send new files</h3><p class=\"hint\">Screenshots, DMM sessions and "
                                       "logs and Scope CSV, to a Telegram bot and a webhook. ") != ESP_OK ||
         httpd_resp_sendstr_chunk(req, line) != ESP_OK) return ESP_FAIL;

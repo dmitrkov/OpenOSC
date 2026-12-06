@@ -113,8 +113,21 @@ void test_answers_that_wait_and_answers_that_skip() {
     // A redirect is the URL's fault, not the file's: it waits for a corrected URL instead of losing files.
     for (int status : {0, -1, 301, 302, 308, 408, 429, 500, 502, 503})
         TEST_ASSERT_EQUAL_MESSAGE(int(Outcome::Retry), int(classify(status)), std::to_string(status).c_str());
-    for (int status : {400, 401, 403, 404, 413})
+    for (int status : {400, 413})
         TEST_ASSERT_EQUAL_MESSAGE(int(Outcome::Skip), int(classify(status)), std::to_string(status).c_str());
+}
+// The destination's settings are wrong, not the file (developer 2026-12-06, after a test where Telegram's "chat
+// not found" lost a screenshot): the file waits for corrected settings instead of being skipped.
+void test_answers_about_the_settings_wait_for_new_settings() {
+    const char *chat = R"({"ok":false,"error_code":400,"description":"Bad Request: chat not found"})";
+    TEST_ASSERT_EQUAL(int(Outcome::Settings), int(classify(400, chat)));
+    for (int status : {401, 403, 404})
+        TEST_ASSERT_EQUAL_MESSAGE(int(Outcome::Settings), int(classify(status, "")), std::to_string(status).c_str());
+    // The file itself: still skipped.
+    TEST_ASSERT_EQUAL(int(Outcome::Skip), int(classify(413, "Request Entity Too Large")));
+    TEST_ASSERT_EQUAL(int(Outcome::Skip), int(classify(400, R"({"ok":false,"description":"Bad Request: file is too big"})")));
+    TEST_ASSERT_EQUAL(int(Outcome::Skip), int(classify(400, nullptr)));
+    TEST_ASSERT_EQUAL(int(Outcome::Sent), int(classify(200, "{\"ok\":true}")));
 }
 // Three attempts 30 s apart; then the file waits for the next connection to the network.
 void test_three_attempts_then_wait_for_the_network() {
@@ -203,6 +216,7 @@ int main() {
     RUN_TEST(test_a_file_delivered_to_one_destination);
     RUN_TEST(test_the_pause_for_a_busy_instrument_grows);
     RUN_TEST(test_answers_that_wait_and_answers_that_skip);
+    RUN_TEST(test_answers_about_the_settings_wait_for_new_settings);
     RUN_TEST(test_three_attempts_then_wait_for_the_network);
     RUN_TEST(test_the_size_limit);
     RUN_TEST(test_the_content_type_of_each_kind);

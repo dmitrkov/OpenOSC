@@ -85,6 +85,7 @@ bool Uploader::configure(upload::Settings settings, bool clearTelegram, bool cle
     enabled_ = on;
     scanned_ = false;
     reconnected_ = true; // A file stalled on the old settings goes with the new ones.
+    settingsError_ = false;
     return true;
 }
 
@@ -101,6 +102,8 @@ void Uploader::poll(bool online, bool timeValid) {
 
 UploadState Uploader::state() const {
     if (!enabled()) return UploadState::Off;
+    // Refused settings: nothing goes until they are saved again, so the instrument need not wake it for files.
+    if (settingsError_.load()) return UploadState::Empty;
     // Until it has looked at the folders since it woke, there may be files: the instrument waits for it.
     return scanned_.load() && empty_.load() && !sending_.load() ? UploadState::Empty : UploadState::Pending;
 }
@@ -108,7 +111,7 @@ UploadState Uploader::state() const {
 Uploader::View Uploader::view() const {
     Lock lock(mutex_);
     return {settings_.enabled, settings_.telegram(), settings_.webhook(), online_.load(), stalled_.load(),
-            settings_.limitKb, state(), sent_, skipped_, failed_};
+            settingsError_.load(), settings_.limitKb, state(), sent_, skipped_, failed_};
 }
 
 void Uploader::runTask(void *context) { static_cast<Uploader *>(context)->run(); }
@@ -118,7 +121,7 @@ void Uploader::run() {
     esp_log_level_set("HTTP_CLIENT", ESP_LOG_NONE);
     uint32_t scannedAt = 0;
     for (;;) {
-        if (!enabled() || !online_.load()) {
+        if (!enabled() || !online_.load() || settingsError_.load()) {
             vTaskDelay(pdMS_TO_TICKS(IdleMs));
             continue;
         }
@@ -176,6 +179,7 @@ void Uploader::run() {
             stalled_ = retry_.stalled();
             break;
         case Result::Busy: vTaskDelay(pdMS_TO_TICKS(pause_.next())); break;
+        case Result::Settings: settingsError_ = true; break; // The file stays first in the queue.
         }
     }
 }
@@ -262,7 +266,7 @@ Uploader::Result Uploader::send(unsigned kind, const upload::Pick &pick) {
         Report result{};
         const auto outcome = post(destinations[d], path, pick.size, result);
         if (outcome == Result::Busy) return outcome;
-        if (outcome == Result::Retry) {
+        if (outcome == Result::Retry || outcome == Result::Settings) {
             report(failed_, pick.name, destinations[d].label, result.status, result.text);
             return outcome;
         }
@@ -332,9 +336,10 @@ Uploader::Result Uploader::post(const Destination &destination, const char *path
         result.text[read > 0 ? read : 0] = '\0';
         for (char *p = result.text; *p; ++p)
             if (*p < ' ' || *p > '~') *p = ' '; // Shown on the web page.
-        switch (upload::classify(result.status)) {
+        switch (upload::classify(result.status, result.text)) {
         case upload::Outcome::Sent: return Result::Sent;
         case upload::Outcome::Skip: return Result::Skip;
+        case upload::Outcome::Settings: return Result::Settings;
         default: return Result::Retry;
         }
     };

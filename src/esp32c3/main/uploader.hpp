@@ -17,7 +17,7 @@ public:
         int status = 0;
     };
     struct View {
-        bool enabled, telegram, webhook, online, stalled;
+        bool enabled, telegram, webhook, online, stalled, settingsError;
         uint32_t limitKb;
         UploadState state;
         Report sent, skipped, failed;
@@ -32,13 +32,14 @@ public:
     // Keeps the module awake: a file on its way, or files waiting for a network that is there (with the
     // time HTTPS needs: a network without the internet must not hold it awake), not for a busy instrument.
     bool busy() const {
-        return sending_.load() ||
-               (enabled() && online_.load() && timeValid_.load() && !stalled_.load() && !empty_.load() && !blocked_.load());
+        return sending_.load() || (enabled() && online_.load() && timeValid_.load() && !stalled_.load() && !empty_.load() &&
+                                   !blocked_.load() && !settingsError_.load());
     }
     View view() const;
 
 private:
-    enum class Result : uint8_t { Sent, Retry, Skip, Busy };
+    // Settings: a destination refused its settings (token, chat): nothing goes until they are saved again.
+    enum class Result : uint8_t { Sent, Retry, Skip, Busy, Settings };
     struct Destination {
         const char *label;
         char url[256], authorization[160];
@@ -71,6 +72,6 @@ private:
     Destination destinations_[2]{}; // The task's, off its stack.
     char head_[512]{}, tail_[64]{};
     std::atomic<bool> enabled_{false}, online_{false}, timeValid_{false}, scanned_{false}, empty_{false},
-        sending_{false}, stalled_{false}, reconnected_{false}, forget_{false}, blocked_{false};
+        sending_{false}, stalled_{false}, reconnected_{false}, forget_{false}, blocked_{false}, settingsError_{false};
 };
 }
