@@ -223,7 +223,7 @@ bool Engine::common(const Command &c) {
         char version[RecoveryInfo::VersionBytes];
         if (!c.query || *c.argument) error(-108,c.query);
         else reply("\"%s\"", backend_.recoveryVersion(version) ? version : "");
-    } else if (match("SYSTem:STACk")) { // Read-only (fork): bytes the stack never came down to above its guard, painted.
+    } else if (match("SYSTem:STACk")) { // Read-only (fork): bytes the stack never came down to above its guard (an upper bound), painted.
         if (!c.query || *c.argument) error(-108, c.query);
         else reply("%lu,%lu", static_cast<unsigned long>(4 * StackDepth::untouched()),
                    static_cast<unsigned long>(4 * StackDepth::painted()));

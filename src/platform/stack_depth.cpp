@@ -16,10 +16,11 @@ void StackDepth::paint(volatile uint32_t *from, volatile uint32_t *to) {
     for (size_t i = 0; i < count; ++i) lowest[i] = Pattern;
 }
 #if defined(OPENOSC_APPLICATION) && (defined(__arm__) || defined(__thumb__))
-// 256 bytes below this frame stay unpainted: its own words and the calls it makes.
+// 256 bytes below the stack pointer stay unpainted: the painting's own call and words.
 [[gnu::noinline]] void StackDepth::paint() {
-    volatile uint32_t here = 0;
-    paint(&_ebss + StackGuard::Words, &here - 64);
+    volatile uint32_t *sp;
+    __asm volatile("mov %0, sp" : "=r"(sp));
+    paint(&_ebss + StackGuard::Words, topBelow(sp, 256));
 }
 #endif
 size_t StackDepth::painted() { return count; }

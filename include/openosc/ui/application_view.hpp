@@ -122,6 +122,8 @@ public:
     // The "Connect phone" page (fork): a QR code for `code` (none when null or empty) beside the
     // network's name, its password (null: none to show) and the address.
     void connectPhone(const char *code, const char *network, const char *password, const char *address);
+    // Their objects, kept in the LVGL heap (not on the main stack); first called by build().
+    void reserveMenuPages();
     void settings(const ui::SettingsMenu &menu, const ui::SettingsProperties &rows, const ui::PropertyNavigator &navigator,
                   const char *persistence);
     void information(const ui::SettingsMenu &menu, const DeviceInfo &info);
