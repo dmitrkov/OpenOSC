@@ -3,14 +3,16 @@
 #include "file_mailbox.hpp"
 #include "remote_scpi.hpp"
 #include "signal_snapshot.hpp"
+#include "uploader.hpp"
 #include "esp_http_server.h"
 
 namespace openosc::companion {
 class Portal {
 public:
-    Portal(Network &network, FileMailbox &files, RemoteScpi &remote, const SignalSnapshot &signal,
+    Portal(Network &network, FileMailbox &files, RemoteScpi &remote, Uploader &uploader, const SignalSnapshot &signal,
            ScpiTrustedHosts &trustedScpiHosts)
-        : network_(network), files_(files), remote_(remote), signal_(signal), trustedScpiHosts_(trustedScpiHosts) {}
+        : network_(network), files_(files), remote_(remote), uploader_(uploader), signal_(signal),
+          trustedScpiHosts_(trustedScpiHosts) {}
     void poll(bool up, bool swdReady);
     void stop();
     bool updating() const { return updating_.load(); }
@@ -24,11 +26,13 @@ private:
     esp_err_t serve(httpd_req_t *request);
     esp_err_t settingsPage(httpd_req_t *request);
     esp_err_t remoteSettings(httpd_req_t *request);
+    esp_err_t uploadSettings(httpd_req_t *request);
     esp_err_t scpiHostSettings(httpd_req_t *request);
     esp_err_t update(httpd_req_t *request, bool recovery);
     Network &network_;
     FileMailbox &files_;
     RemoteScpi &remote_;
+    Uploader &uploader_;
     const SignalSnapshot &signal_;
     ScpiTrustedHosts &trustedScpiHosts_;
     httpd_handle_t server_ = nullptr;

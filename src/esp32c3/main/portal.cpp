@@ -113,6 +113,7 @@ esp_err_t Portal::serve(httpd_req_t *req) {
     if (!std::strcmp(req->uri, "/update")) return update(req, false);
     if (!std::strcmp(req->uri, "/update/recovery")) return update(req, true);
     if (!std::strcmp(req->uri, "/remote")) return remoteSettings(req);
+    if (!std::strcmp(req->uri, "/upload")) return uploadSettings(req);
     if (!std::strcmp(req->uri, "/scpi-hosts")) return scpiHostSettings(req);
     if (!std::strcmp(req->uri, "/swd")) {
         if (req->content_len) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Unexpected request body");
@@ -196,7 +197,7 @@ esp_err_t Portal::settingsPage(httpd_req_t *req) {
     char hosts[ScpiTrustedHosts::TextBytes];
     trustedScpiHosts_.text(hosts);
     return web::settings(req, network_.wifiPower(), signal_.load(), network_.developmentAllowed(), network_.developmentEnabled(),
-                         swdReady_.load(), swdFailed_.load(), remote_.enabled(), remote_.connected(), hosts);
+                         swdReady_.load(), swdFailed_.load(), remote_.enabled(), remote_.connected(), hosts, uploader_.view());
 }
 
 esp_err_t Portal::scpiHostSettings(httpd_req_t *req) {
@@ -245,6 +246,37 @@ esp_err_t Portal::remoteSettings(httpd_req_t *req) {
     return web::accepted(req, message, "services");
 }
 
+// Sending new files (fork #29): the bot's token and the webhook only from the module's own admin page.
+esp_err_t Portal::uploadSettings(httpd_req_t *req) {
+    if (!localAdminOrigin(req)) {
+        httpd_resp_set_status(req, "403 Forbidden");
+        return httpd_resp_sendstr(req, "Open the Wireless Module admin page at openosc.local or its IPv4 address to configure sending.");
+    }
+    upload::Settings settings;
+    // Every character of the four texts can come %XX-encoded.
+    constexpr size_t MaxFormBytes = 3 * (sizeof settings.telegramToken + sizeof settings.chatId + sizeof settings.webhookUrl +
+                                         sizeof settings.webhookToken) + 160;
+    if (req->content_len >= MaxFormBytes) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "The form is too long.");
+    std::unique_ptr<char[]> form(new (std::nothrow) char[req->content_len + 1]);
+    if (!form) return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Could not read the form.");
+    uint32_t enabled = 0, limit = 0, clearTelegram = 0, clearWebhook = 0;
+    const auto text = [&](const char *name, char *out, size_t size) { return field(form.get(), name, out, size); };
+    if (!readForm(req, form.get(), req->content_len + 1) || !number(form.get(), "enabled", enabled, 1) ||
+        !number(form.get(), "limit_kb", limit, upload::MaxLimitKb) || !text("telegram_token", settings.telegramToken, sizeof settings.telegramToken) ||
+        !text("chat_id", settings.chatId, sizeof settings.chatId) || !text("webhook_url", settings.webhookUrl, sizeof settings.webhookUrl) ||
+        !text("webhook_token", settings.webhookToken, sizeof settings.webhookToken))
+        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid sending form.");
+    number(form.get(), "clear_telegram", clearTelegram, 1); // Unchecked boxes are not sent.
+    number(form.get(), "clear_webhook", clearWebhook, 1);
+    settings.enabled = enabled;
+    settings.limitKb = limit;
+    if (!uploader_.configure(settings, clearTelegram, clearWebhook))
+        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST,
+                                   "Enter a bot token as BotFather gives it with a chat ID (a number or @channel), "
+                                   "an http:// or https:// webhook URL, and a size limit of 1 to 10240 KB.");
+    return web::accepted(req, enabled ? "Sending saved. New files are sent in Station mode." : "Sending is off.", "services");
+}
+
 esp_err_t Portal::update(httpd_req_t *req, bool recovery) {
     updating_.store(true);
     const struct ClearActivity {
@@ -275,7 +307,7 @@ void Portal::poll(bool up, bool swdReady) {
     if (!up) { stop(); return; }
     if (server_) return;
     static constexpr const char *Paths[] = {
-        "/", "/mode", "/join", "/services", "/remote", "/scpi-hosts", "/development", "/swd", "/time",
+        "/", "/mode", "/join", "/services", "/remote", "/upload", "/scpi-hosts", "/development", "/swd", "/time",
         "/tx-power", "/ap-password", "/files", "/update", "/update/recovery", "/update/status", "/signal",
 #if OPENOSC_PANEL_BUNDLE
         "/panel", "/panel/", "/panel/download",

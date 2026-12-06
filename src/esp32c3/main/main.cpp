@@ -102,6 +102,7 @@ public:
     }
     [[noreturn]] void run(Mode resume, bool developmentBoot) {
         remote_.initialize();
+        uploader_.initialize();
         const auto boot = milliseconds();
         uint32_t reconnectAt = boot;
         uint32_t lastInputAt = boot;
@@ -134,7 +135,7 @@ public:
                 if (network_.developmentEnabled()) sleepTimer.stayAwake(now);
                 else sleepTimer.poll(now, idleMinutes(network_.idle()), network_.apHasClients() || bluetooth_.connected() ||
                                      portal_.hasClients() || portal_.updating() || files_.active() || bridge_.session() ||
-                                     (linked && network_.mode() == Mode::Station && remote_.enabled()));
+                                     (linked && network_.mode() == Mode::Station && remote_.enabled()) || uploader_.busy());
                 if (!sleepTimer.pending() && reply_.data[0] == uint8_t(Result::Sleeping)) haveReply_ = false;
             }
             // The agreed speed with no valid frame for a while: back to Baud, where the instrument
@@ -240,6 +241,7 @@ public:
             const auto ip = network_.ipv4();
             remote_.poll(linked && remote_.enabled() && network_.mode() == Mode::Station &&
                          ip && !portal_.updating() && Network::utc());
+            uploader_.poll(linked && network_.mode() == Mode::Station && ip && !portal_.updating(), Network::utc() != 0);
             sampleSignal(now);
             portal_.poll(ip != 0, swdReady());
             bluetooth_.poll(now);
@@ -314,7 +316,7 @@ private:
         reply_.data[2] = network_.flags() | Flag::WifiSettings | (files_.active() ? Flag::FileRequest : 0) |
                          (bluetooth_.enabled() ? Flag::Ble : 0);
         reply_.data[3] = network_.idle();
-        if (requestFlags & IncludeUpload) reply_.data[3] = withUploadState(network_.idle(), UploadState::Off);
+        if (requestFlags & IncludeUpload) reply_.data[3] = withUploadState(network_.idle(), uploader_.state());
         reply_.data[4] = network_.count();
         if ((requestFlags & IncludeScpiSession) && bridge_.session()) reply_.data[4] |= ScpiSession;
         if ((requestFlags & IncludeDevelopment) && network_.developmentAllowed()) {
@@ -480,8 +482,9 @@ private:
     Network network_{bridge_, trustedScpiHosts_};
     RemoteScpi remote_{bridge_};
     FileMailbox files_;
+    Uploader uploader_{files_};
     SignalSnapshot signal_;
-    Portal portal_{network_, files_, remote_, signal_, trustedScpiHosts_};
+    Portal portal_{network_, files_, remote_, uploader_, signal_, trustedScpiHosts_};
     Bluetooth bluetooth_{bridge_};
     Receiver wire_;
     LongFrame long_{};

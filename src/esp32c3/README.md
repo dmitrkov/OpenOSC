@@ -113,6 +113,22 @@ Use the [OpenOSC remote relay](../../tools/remote_relay/) on a server you contro
 
 Remote access keeps Wi-Fi awake while the instrument is on in Station mode. It shares one SCPI session with local wireless clients and USB CDC. Close any active local SCPI session before using the relay. Use **Disable internet access** in the module's web admin page to remove the saved device token and endpoint.
 
+## Send new files to Telegram or a webhook
+
+The Wireless Module can send each new file the instrument writes: screenshots (`SCREENSHOTS/SCR*.PNG`), DMM sessions and logs (`LOGS/SES*.CSV`, `LOGS/DMM*.CSV`) and Scope CSV files (`CAPTURES/CAP*.CSV`, `CAP*.CSV.GZ`). Raw captures (`CAP*.RAW`) are not sent.
+
+1. Put the module in **Station** mode and open `http://openosc.local/#services` from your local network.
+2. Under **Send new files**, enter one or both destinations:
+   - **Telegram**: the bot token from BotFather and the chat ID (a number, or `@channel` for a public channel). The module calls the bot's `sendDocument` method. Each file arrives as a document, with its name as the caption.
+   - **Webhook**: an `http://` or `https://` URL, for example a Home Assistant or n8n webhook, and an optional token. The module sends a `multipart/form-data` POST with the file in the `file` field and the module's network name in the `device` field. With a token, the request has the `Authorization: Bearer <token>` header. Use `https://` when the token must not cross the network in clear text.
+3. Set the **Size limit** (default 1024 KB) and select **Save sending** with **Send new files** set to **On**.
+
+The tokens and the webhook URL stay in the module and are never shown again. An empty field keeps the saved value. Use **Remove Telegram** or **Remove webhook** to delete one.
+
+Files that existed when sending was switched on are not sent. The module sends the files written after that, oldest first, and keeps the number of the last file sent of each kind. The instrument wakes a sleeping module after it writes such a file, once when it is switched on, and every 15 minutes while files wait. It does not wake the module below the battery threshold for the module. A module woken this way goes back to sleep when nothing is left to send. The start wake also sets the instrument's clock from the module.
+
+When a server does not answer, or answers 408, 429 or 5xx, the module tries twice more, 30 seconds apart, and then waits for the next network connection. Any other error, and a file larger than the limit, skips the file. The web page shows the last file sent and the last one skipped, with the server's answer. The module reads files over the instrument link, so a large CSV takes a while, and the web page's **Files** may report that files are being sent.
+
 ## SCPI over Wi-Fi and Bluetooth LE
 
 - Enable **Wi-Fi SCPI**, then connect to the displayed IPv4 address on TCP port **5025**. Use a raw socket (VISA resource `TCPIP0::<address>::5025::SOCKET`) and newline-terminated commands such as `*IDN?\n`. The AP and STA modes both support this socket. Use it on a trusted network. The raw SCPI socket itself uses plain TCP.
