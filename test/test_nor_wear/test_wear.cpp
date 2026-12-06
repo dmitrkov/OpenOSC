@@ -182,8 +182,10 @@ void test_a_failed_log_write_leaves_the_later_pages_counted() {
     TEST_ASSERT_EQUAL(50, s.lost);
 }
 
-// The warning (Settings, Recovery): from 80 % of the rated erases of one block, or the first error.
-void test_the_warning_starts_at_80_percent_or_an_error() {
+// The warning (Settings, Recovery): from 80 % of the rated erases of one block, or the third error.
+// One or two errors are a number on the storage page only: a single verify miss (a cut write, noise)
+// must not turn the start-up warning on for good.
+void test_the_warning_starts_at_80_percent_or_three_errors() {
     NorWear::Summary s;
     s.maxErases = NorWear::RatedErases * 4 / 5 - 1;
     TEST_ASSERT_FALSE(s.warning());
@@ -193,6 +195,10 @@ void test_the_warning_starts_at_80_percent_or_an_error() {
     TEST_ASSERT_EQUAL(80, s.percent());
     s.maxErases = 10;
     s.errors = 1;
+    TEST_ASSERT_FALSE(s.warning());
+    s.errors = 2;
+    TEST_ASSERT_FALSE(s.warning());
+    s.errors = 3;
     TEST_ASSERT_TRUE(s.warning());
     s.maxErases = 0xffffffffu; // No overflow on the way to a percent.
     TEST_ASSERT_EQUAL(uint32_t(0xffffffffull * 100 / NorWear::RatedErases), s.percent());
@@ -280,7 +286,7 @@ int main(int, char **) {
     RUN_TEST(test_a_cut_while_the_log_takes_its_next_block_keeps_the_earlier_pages);
     RUN_TEST(test_a_cut_while_the_first_copy_is_made_starts_again);
     RUN_TEST(test_a_slow_erase_through_the_driver_is_logged);
-    RUN_TEST(test_the_warning_starts_at_80_percent_or_an_error);
+    RUN_TEST(test_the_warning_starts_at_80_percent_or_three_errors);
     RUN_TEST(test_the_driver_s_erases_are_counted_per_block);
     RUN_TEST(test_the_counts_survive_a_restart_once_flushed);
     RUN_TEST(test_a_fold_keeps_the_counts_and_adds_none_of_its_own);
