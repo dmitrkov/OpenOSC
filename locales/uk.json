@@ -410,6 +410,7 @@
         "storage_mount_failed": "Помилка монтування FAT ({code})",
         "storage_nor_unavailable": "Зовнішня NOR недоступна",
         "storage_layout_failed": "Не вдалося підготувати теки ({code})",
+        "storage_not_protected": "Без захисту: FORMAT у Recovery",
         "storage_free_failed": "Вільне місце невідоме ({code})",
         "storage_full": "Накопичувач заповнено",
         "storage_free": "Вільно: {size} KiB",

@@ -510,6 +510,7 @@
         "storage_mount_failed": "Error al montar FAT ({code})",
         "storage_nor_unavailable": "NOR externa no disponible",
         "storage_layout_failed": "Error al preparar carpetas ({code})",
+        "storage_not_protected": "Sin protección: FORMAT en Recovery",
         "storage_free_failed": "Espacio libre no disponible ({code})",
         "storage_full": "Almacenamiento lleno",
         "storage_free": "Libre: {size} KiB",

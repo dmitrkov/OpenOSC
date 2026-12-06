@@ -804,6 +804,7 @@
     "storage_fat_mounted": "FAT: Eingebunden",
     "storage_mount_failed": "FAT-Einbindung fehlgeschlagen ({code})",
     "storage_layout_failed": "Ordner können nicht vorbereitet werden ({code})",
+    "storage_not_protected": "Ungeschützt: FORMAT in Recovery",
     "storage_free_failed": "Freier Speicherplatz kann nicht gelesen werden ({code})",
     "storage_full": "Speicher voll",
     "storage_free": "Frei: {size} KiB",

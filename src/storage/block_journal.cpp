@@ -11,8 +11,10 @@ constexpr uint32_t VolumeMagic = 0x4a53434f; // OCSJ
 constexpr uint32_t FormatMagic = 0x31464a4f; // OJF1
 constexpr uint32_t RecordMagic = 0x3152434a; // JCR1
 constexpr uint32_t DoneMagic = 0x31444e4a;   // JND1
+constexpr uint32_t TakeoverMagic = 0x3154544a; // JTT1
 constexpr uint32_t FatBootState = 37;
 constexpr uint8_t FatBootFlags = 3;
+constexpr uint32_t FatLabel = 43, FatLabelBytes = 11; // BS_VolLab of the FAT12/16 extended BPB.
 constexpr unsigned PhysicalStateShift = 8;
 constexpr uint32_t DirectoryEntryBytes = 32;
 constexpr uint32_t AliasCount = 1024;
@@ -81,7 +83,11 @@ bool BlockJournal::readVolume(Volume& volume) {
     if (root <= StockDiskBytes - rootBytes) {
         const auto physical = uint8_t(boot[FatBootState] & FatBootFlags);
         boot[FatBootState] &= ~FatBootFlags;
-        volume = {Crc32::compute(boot, sizeof boot), root, rootBytes, physical};
+        const uint32_t legacy = Crc32::compute(boot, sizeof boot);
+        // Nor the label (fork #25): Windows renaming the volume in the factory USB mode rewrites it, and
+        // nothing of the layout depends on it.
+        std::memset(boot + FatLabel, ' ', FatLabelBytes);
+        volume = {Crc32::compute(boot, sizeof boot), root, rootBytes, physical, legacy};
     }
     return true;
 }
@@ -93,14 +99,23 @@ bool BlockJournal::open(uint8_t* scratch) {
     VolumeMarker preparing{}, marker{};
     if (!nor_.read(MarkerAddress, &preparing, sizeof preparing)
         || !nor_.read(MarkerAddress + CompleteOffset, &marker, sizeof marker)) return fail("CANNOT READ JOURNAL MARKER");
+    Volume volume;
     if (marker.magic != VolumeMagic || marker.version != 1 || marker.crc != recordCrc(marker)) {
         if (preparing.magic == FormatMagic && preparing.version == 1 && preparing.crc == recordCrc(preparing))
             return fail("FORMAT INTERRUPTED. FORMAT DISK AGAIN");
-        return true;
+        // A takeover cut after it erased the marker: finished from its intent, also when the PC changed
+        // the boot sector again since (a new intent beside the old one first). Anything else, or a
+        // failure: the journal stays off and the volume mounts without it, as it did before.
+        uint32_t matching;
+        if (!readVolume(volume) || !volume.root || !findIntent(volume.fingerprint, matching)) return true;
+        if (!(matching < SlotCount || recordIntent(volume)) || !finishTakeover(volume)) return true;
+    } else {
+        if (!readVolume(volume)) return false;
+        if (!volume.root) return true; // Another layout: the journal stays off (BlockDevice exposes it raw).
+        // A marker of an earlier build holds the fingerprint with the label: also the volume's own.
+        const bool own = marker.bootCrc == volume.fingerprint || marker.bootCrc == volume.legacy;
+        if (!own && !takeOver(volume)) return true; // error() says why.
     }
-    Volume volume;
-    if (!readVolume(volume)) return false;
-    if (!volume.root || volume.fingerprint != marker.bootCrc) return true;
     active_ = true;
     if (!scan()) return false;
     if (pending_) {
@@ -205,18 +220,77 @@ bool BlockJournal::enable() {
     Volume volume;
     if (!readVolume(volume)) return false;
     if (!volume.root) return fail("UNSUPPORTED JOURNAL VOLUME");
+    if (!clearSlots() || !markVolume(volume.fingerprint)) return false;
+    record_ = {};
+    slot_ = SlotCount - 1;
+    active_ = true;
+    return true;
+}
+
+bool BlockJournal::clearSlots() {
     for (uint32_t slot = 0; slot < SlotCount; ++slot) {
         Record header;
         if (!nor_.read(slotAddress(slot), &header, sizeof header)) return fail("CANNOT READ JOURNAL SLOT");
         if (header.magic != 0xffffffffU && !clearMetadata(slotAddress(slot))) return false;
     }
-    VolumeMarker marker{VolumeMagic, 1, volume.fingerprint, 0};
+    return true;
+}
+
+bool BlockJournal::markVolume(uint32_t fingerprint) {
+    VolumeMarker marker{VolumeMagic, 1, fingerprint, 0};
     marker.crc = recordCrc(marker);
-    if (!nor_.programPage(MarkerAddress + CompleteOffset, reinterpret_cast<const uint8_t*>(&marker), sizeof marker))
-        return fail("CANNOT ENABLE JOURNAL");
+    return nor_.programPage(MarkerAddress + CompleteOffset, reinterpret_cast<const uint8_t*>(&marker), sizeof marker)
+        || fail("CANNOT ENABLE JOURNAL");
+}
+
+// The protected volume, its boot sector changed outside the journal beyond the label (fork #25: a rename
+// no longer counts, readVolume), so the marker's fingerprint no longer matches; the journal was left off
+// for good. Taken over again: the slots go (the PC may have written their targets: no record is replayed
+// over its changes, an unfinished one of this device included), a slot holds the intent with the new
+// fingerprint, then the marker is rewritten and the intents cleared. A cut after the marker's erase is
+// finished at the next start from an intent; before it, the next start begins again.
+bool BlockJournal::takeOver(const Volume& volume) {
+    return clearSlots() && recordIntent(volume) && finishTakeover(volume);
+}
+
+// An intent for `volume` in a slot that holds none: an older one (for an earlier fingerprint) stays
+// until the marker is written, so a cut never leaves the erased marker without an intent.
+bool BlockJournal::recordIntent(const Volume& volume) {
+    for (uint32_t slot = 0; slot < SlotCount; ++slot) {
+        Record header;
+        if (!nor_.read(slotAddress(slot), &header, sizeof header)) return fail("CANNOT READ JOURNAL SLOT");
+        if (header.magic == TakeoverMagic && header.crc == recordCrc(header)) continue;
+        const auto* bytes = reinterpret_cast<const uint8_t*>(&header);
+        bool erased = true;
+        for (size_t i = 0; i < sizeof header; ++i) erased = erased && bytes[i] == 0xff;
+        if (!erased && !clearMetadata(slotAddress(slot))) return false; // A torn intent or record.
+        Record intent{TakeoverMagic, 0, 0, volume.fingerprint, 0, 0};
+        intent.crc = recordCrc(intent);
+        return nor_.programPage(slotAddress(slot), reinterpret_cast<const uint8_t*>(&intent), sizeof intent)
+            || fail("CANNOT TAKE OVER JOURNAL");
+    }
+    return fail("NO FREE JOURNAL SLOT");
+}
+
+// The intents in the slots: true when there is one; `matching`, the slot of one for `fingerprint`
+// (SlotCount: none of them). False also when a slot cannot be read.
+bool BlockJournal::findIntent(uint32_t fingerprint, uint32_t& matching) {
+    bool found = false;
+    matching = SlotCount;
+    for (uint32_t slot = 0; slot < SlotCount; ++slot) {
+        Record header;
+        if (!nor_.read(slotAddress(slot), &header, sizeof header)) return fail("CANNOT READ JOURNAL SLOT");
+        if (header.magic != TakeoverMagic || header.crc != recordCrc(header)) continue;
+        found = true;
+        if (header.dataCrc == fingerprint) matching = slot;
+    }
+    return found;
+}
+
+bool BlockJournal::finishTakeover(const Volume& volume) {
+    if (!clearMetadata(MarkerAddress) || !markVolume(volume.fingerprint) || !clearSlots()) return false;
     record_ = {};
     slot_ = SlotCount - 1;
-    active_ = true;
     return true;
 }
 

@@ -57,7 +57,9 @@ void RecoveryController::message(const char* title, const char* detail) {
 void RecoveryController::showMain() {
     const char* status = disk_.error();
     if (storageReady_) {
-        status = fs_.unmount() && usb_.start() ? "USB DISK AVAILABLE" : "USB DISK START FAILED";
+        // Not the protected format (fork #25): FORMAT gives it the journal.
+        status = !fs_.unmount() || !usb_.start() ? "USB DISK START FAILED"
+               : disk_.unprotected() ? "USB DISK AVAILABLE, NOT PROTECTED" : "USB DISK AVAILABLE";
     }
     state_ = State::Main;
     views_.menu(selected_, nor_.geometry().jedecId, nor_.geometry().capacity,

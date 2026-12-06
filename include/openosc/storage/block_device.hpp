@@ -30,6 +30,9 @@ public:
     bool completeFormat();
     unsigned formatFatCopies() const { return protectedFormat_ ? 1U : 2U; }
     bool journaled() const { return journal_.active(); }
+    // The chip has room for the journal, but the volume is not the protected format (fork #25): every
+    // block write is unprotected until FORMAT in Recovery.
+    bool unprotected() const { return journal_.supported() && !journal_.active(); }
 private:
     bool valid(uint32_t lba, uint32_t count, MediaOwner requester) const;
     bool writeBlock(uint32_t physical);

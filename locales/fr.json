@@ -300,6 +300,7 @@
         "storage_fat_mounted": "FAT : monté",
         "storage_mount_failed": "Échec montage FAT ({code})",
         "storage_layout_failed": "Création dossiers impossible ({code})",
+        "storage_not_protected": "Non protégé : FORMAT dans Recovery",
         "storage_free_failed": "Lecture espace libre impossible ({code})",
         "storage_full": "Stockage plein",
         "storage_free": "Libre : {size} KiB",

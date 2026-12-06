@@ -380,6 +380,7 @@
         "storage_mount_failed": "Ошибка подключения FAT ({code})",
         "storage_nor_unavailable": "Внешняя NOR недоступна",
         "storage_layout_failed": "Ошибка подготовки папок ({code})",
+        "storage_not_protected": "Без защиты: FORMAT в Recovery",
         "storage_free_failed": "Место не определено ({code})",
         "storage_full": "Память заполнена",
         "storage_free": "Свободно: {size} KiB",
