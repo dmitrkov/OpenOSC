@@ -21,6 +21,7 @@ public:
     void dropSettings() { settings_ = false; }
     bool themePending() const { return theme_; }
     bool settingsPending() const { return settings_; }
+    bool pending() const { return theme_ || settings_; } // Either file still to write.
     // ShutdownSequence's one attempt each: true when nothing was pending or it is saved.
     bool flushTheme(Store &store);
     bool flushSettings(Store &store);
