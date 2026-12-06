@@ -8,6 +8,12 @@ class BlockJournal {
 public:
     static constexpr uint32_t BlockBytes = 4096;
     static constexpr uint32_t StockDiskBytes = 14 * 1024 * 1024;
+    // The stock 16 MiB bootloader exports the first 14 MiB. Keep journal blocks out of that view; the NOR
+    // wear counter (NorWear) lives between that view and the marker.
+    static constexpr uint32_t ChipBytes = 16 * 1024 * 1024;
+    static constexpr uint32_t SlotCount = 32;
+    static constexpr uint32_t SlotBytes = 2 * BlockBytes;
+    static constexpr uint32_t MarkerAddress = ChipBytes - (SlotCount * SlotBytes + BlockBytes);
     explicit BlockJournal(NorFlash& nor) : nor_(nor) {}
     bool supported() const;
     bool open(uint8_t* scratch);
@@ -28,11 +34,6 @@ private:
     struct Record {
         uint32_t magic, sequence, target, dataCrc, bootState, crc;
     };
-    // The stock 16 MiB bootloader exports the first 14 MiB. Keep journal blocks out of that view.
-    static constexpr uint32_t ChipBytes = 16 * 1024 * 1024;
-    static constexpr uint32_t SlotCount = 32;
-    static constexpr uint32_t SlotBytes = 2 * BlockBytes;
-    static constexpr uint32_t MarkerAddress = ChipBytes - (SlotCount * SlotBytes + BlockBytes);
     static_assert(MarkerAddress >= StockDiskBytes);
     static constexpr uint32_t CompleteOffset = 256;
     static constexpr uint32_t slotAddress(uint32_t slot) { return MarkerAddress + BlockBytes + slot * SlotBytes; }

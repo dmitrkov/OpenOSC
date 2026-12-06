@@ -78,6 +78,7 @@ bool BlockDevice::completeFormat() {
     }
     if (owner_ != MediaOwner::Local || !sync() || !journal_.enable()) return false;
     protectedFormat_ = false;
+    wear_.open(); // The protected volume's spare room is free now (fork #27): counting starts at once.
     return true;
 }
 bool BlockDevice::writeBlock(uint32_t physical) {
@@ -116,10 +117,14 @@ bool BlockDevice::setOwner(MediaOwner owner) {
     owner_ = owner;
     return true;
 }
+// A dirty block is not written early for it (its erase, the wear it measures): the last summary then.
 bool BlockDevice::wear(NorWear::Summary& summary) {
-    if (owner_ != MediaOwner::Local || !wear_.counting() || !flush()) return false;
-    cacheValid_ = false; // scratch_ counts now.
-    return wear_.summary(scratch_, summary);
+    if (owner_ == MediaOwner::Local && wear_.counting() && !dirty_) {
+        cacheValid_ = false; // scratch_ counts now.
+        wearKnown_ = wear_.summary(scratch_, wearSummary_);
+    }
+    summary = wearSummary_;
+    return wearKnown_;
 }
 void BlockDevice::serviceWear() {
     if (owner_ != MediaOwner::Local || dirty_ || !wear_.due()) return;

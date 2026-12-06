@@ -10,7 +10,9 @@ NorWear *norWear = nullptr;
 namespace {
 constexpr uint32_t CopyMagic = 0x3154574e; // NWT1
 constexpr uint32_t LogMagic = 0x314c574e;  // NWL1
-constexpr uint16_t Empty = 0xffff, SlowEntry = 0xc000, ErrorEntry = 0xe000, KindMask = 0xf000, MsMask = 0x0fff;
+// Entries: a block's erase (its index), a slow erase (its ms), entries dropped (how many), a failed verify.
+constexpr uint16_t Empty = 0xffff, SlowEntry = 0xc000, LostEntry = 0xd000, ErrorEntry = 0xe000;
+constexpr uint16_t KindMask = 0xf000, MsMask = 0x0fff;
 constexpr uint32_t CountBlocks = NorWear::CopyBlocks - 1, PerBlock = NorWear::BlockBytes / 4;
 
 struct CopyHeader {
@@ -25,15 +27,25 @@ template <typename T> uint32_t headerCrc(const T &header) {
 }
 // What the entries say beside the blocks they count.
 void kinds(uint16_t entry, NorWear::Summary &s) {
-    if ((entry & KindMask) == SlowEntry && (entry & MsMask) > s.slowestMs) s.slowestMs = entry & MsMask;
+    if ((entry & KindMask) == SlowEntry) { if ((entry & MsMask) > s.slowestMs) s.slowestMs = entry & MsMask; }
+    else if ((entry & KindMask) == LostEntry) s.lost += entry & MsMask;
     else if (entry == ErrorEntry) ++s.errors;
+}
+// A log page's check, its last word: a page torn or left half programmed by a cut fails it.
+uint16_t check(const uint16_t *entries) {
+    return uint16_t(Crc32::compute(entries, NorWear::Entries * sizeof *entries));
+}
+bool blank(const uint8_t *bytes, size_t size) {
+    for (size_t i = 0; i < size; ++i)
+        if (bytes[i] != 0xff) return false;
+    return true;
 }
 } // namespace
 
 bool NorWear::open() {
     open_ = false;
     const auto &geometry = nor_.geometry();
-    if (geometry.capacity != Blocks * BlockBytes || geometry.eraseSize != BlockBytes || geometry.pageSize != PageBytes)
+    if (geometry.capacity != BlockJournal::ChipBytes || geometry.eraseSize != BlockBytes || geometry.pageSize != PageBytes)
         return false;
     busy_ = true;
     // The copy in force: the newer of the valid ones (its header and its counts' CRC).
@@ -74,7 +86,8 @@ bool NorWear::open() {
     errors_ = chosen.errors;
     slowestMs_ = chosen.slowestMs;
     savedLost_ = chosen.lost;
-    // The log of this copy: its blocks in order, each to its first unwritten page.
+    // The log of this copy: its blocks in order, the last one written on past its last page not blank (a
+    // page that failed stays blank among written ones: tally() skips it).
     logBlock_ = 0;
     page_ = Pages;
     for (uint32_t block = 0; block < LogBlocks; ++block) {
@@ -84,11 +97,9 @@ bool NorWear::open() {
         logBlock_ = block + 1;
         page_ = 1;
         uint8_t page[PageBytes];
-        for (; page_ < Pages; ++page_) {
-            if (!nor_.read(logAddress(block) + page_ * PageBytes, page, sizeof page)) { busy_ = false; return false; }
-            bool erased = true;
-            for (const uint8_t byte : page) erased = erased && byte == 0xff;
-            if (erased) break;
+        for (uint32_t index = 1; index < Pages; ++index) {
+            if (!nor_.read(logAddress(block) + index * PageBytes, page, sizeof page)) { busy_ = false; return false; }
+            if (!blank(page, sizeof page)) page_ = index + 1;
         }
     }
     busy_ = false;
@@ -106,8 +117,7 @@ void NorWear::add(uint16_t entry) {
 void NorWear::erased(uint32_t address, uint32_t ms, bool ok) {
     if (busy_) return; // The counter's own erases.
     if (address / BlockBytes < Blocks) add(uint16_t(address / BlockBytes));
-    if (ms >= SlowMs) add(uint16_t(SlowEntry | (ms < MsMask ? ms : MsMask)));
-    if (!ok) add(ErrorEntry);
+    if (ok && ms >= SlowMs) add(uint16_t(SlowEntry | (ms < MsMask ? ms : MsMask)));
 }
 void NorWear::failed() {
     if (!busy_) add(ErrorEntry);
@@ -125,20 +135,30 @@ bool NorWear::prepareLog() {
     return true;
 }
 bool NorWear::flush() {
-    if (!open_ || !used_) return true;
+    if (!open_ || (!used_ && !lost_)) return true;
     busy_ = true;
     if ((!logBlock_ || page_ == Pages) && !prepareLog()) { busy_ = false; return false; }
+    // What was dropped since, if there is room: kept across a restart before the next fold.
+    uint32_t noted = 0;
+    if (lost_ && used_ < Entries) {
+        noted = lost_ < MsMask ? lost_ : MsMask;
+        buffer_[used_++] = uint16_t(LostEntry | noted);
+    }
     for (uint32_t i = used_; i < Entries; ++i) buffer_[i] = Empty;
+    buffer_[Entries] = check(buffer_);
     // The page is written once, whatever it holds: a cut leaves it whole, torn or blank, never added to.
     const bool written = nor_.programPage(logAddress(logBlock_ - 1) + page_ * PageBytes,
                                           reinterpret_cast<const uint8_t *>(buffer_), PageBytes);
     ++page_;
-    if (!written) lost_ += used_;
+    if (written) lost_ -= noted;
+    else lost_ += used_ - (noted ? 1 : 0); // Its erases: dropped now (the dropped count stays as it was).
     used_ = 0;
     busy_ = false;
-    return written;
+    // A full page had no room for the dropped count: a page of its own (rare: only after drops).
+    return written && lost_ && !noted ? flush() : written;
 }
-bool NorWear::due() const { return open_ && logBlock_ * 4 >= LogBlocks * 3; }
+// Not again after a fold failed (a worn copy block): five erases and a stall on every idle pass else.
+bool NorWear::due() const { return open_ && !foldFailed_ && logBlock_ * 4 >= LogBlocks * 3; }
 
 // The log's entries (and `withBuffer`, those in RAM) added to `counts`, the blocks first..first+PerBlock-1;
 // `s` takes the other entries when `others`.
@@ -149,12 +169,13 @@ bool NorWear::tally(uint32_t first, uint32_t *counts, bool withBuffer, bool othe
             if (entry >= first && entry - first < PerBlock) ++counts[entry - first];
         } else if (others) kinds(entry, s);
     };
-    uint16_t page[Entries];
+    uint16_t page[Entries + 1];
     for (uint32_t block = 0; block < logBlock_; ++block) {
         const uint32_t pages = block + 1 == logBlock_ ? page_ : Pages;
         for (uint32_t index = 1; index < pages; ++index) {
             if (!nor_.read(logAddress(block) + index * PageBytes, page, sizeof page)) return false;
-            for (const uint16_t entry : page) take(entry);
+            if (page[Entries] != check(page)) continue; // Blank, torn or failed: none of it counts.
+            for (uint32_t i = 0; i < Entries; ++i) take(page[i]);
         }
     }
     if (withBuffer)
@@ -218,6 +239,7 @@ bool NorWear::fold(uint8_t *scratch) {
         logBlock_ = 0; // The log extended the old copy: its blocks no longer count.
         page_ = Pages;
     }
+    foldFailed_ = !done; // The next start tries again.
     busy_ = false;
     return done;
 }

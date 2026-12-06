@@ -119,7 +119,7 @@ void test_a_cut_during_a_log_write_keeps_the_earlier_pages() {
                 TEST_ASSERT_TRUE(c.wear.open());
                 erase(2, NorWear::Entries * 3); // Three whole pages.
                 TEST_ASSERT_TRUE(c.wear.flush());
-                erase(6, 50);
+                erase(6, 100); // Past the half a torn program leaves.
                 test::nor.operationsLeft = cut;
                 test::nor.torn = torn;
                 c.wear.flush();
@@ -129,7 +129,7 @@ void test_a_cut_during_a_log_write_keeps_the_earlier_pages() {
             Counter c;
             TEST_ASSERT_TRUE(c.wear.open());
             const auto s = c.summary();
-            TEST_ASSERT_TRUE_MESSAGE(s.total == NorWear::Entries * 3 || s.total == NorWear::Entries * 3 + 50, "half a page counted");
+            TEST_ASSERT_TRUE_MESSAGE(s.total == NorWear::Entries * 3 || s.total == NorWear::Entries * 3 + 100, "half a page counted");
             TEST_ASSERT_EQUAL(NorWear::Entries * 3, s.maxErases);
         }
     }
@@ -146,16 +146,40 @@ void test_a_full_log_counts_what_it_drops() {
     TEST_ASSERT_EQUAL(NorWear::LogEntries + 3 * NorWear::Entries, s.total + s.lost);
 }
 
-// A failed erase is a sign of wear: counted.
-void test_a_failed_erase_is_counted_as_an_error() {
+// A failed verify (a program or erase that did not take) is the sign of wear; an erase the bus or a time
+// out stopped is not (a glitch must not warn for good): it counts as an erase only.
+void test_only_a_failed_verify_counts_as_an_error() {
     Counter c;
     TEST_ASSERT_TRUE(c.wear.open());
     c.wear.erased(11 * Block, 0, false);
     c.wear.failed();
     c.wear.erased(12 * Block, NorWear::SlowMs + 50, true);
     const auto s = c.summary();
-    TEST_ASSERT_EQUAL(2, s.errors);
+    TEST_ASSERT_EQUAL(1, s.errors);
+    TEST_ASSERT_EQUAL(2, s.total);
     TEST_ASSERT_EQUAL(NorWear::SlowMs + 50, s.slowestMs);
+}
+
+// A page whose program failed stays blank: the pages written after it still count after a restart, and
+// what it held is counted as lost, also across the restart.
+void test_a_failed_log_write_leaves_the_later_pages_counted() {
+    {
+        Counter c;
+        TEST_ASSERT_TRUE(c.wear.open());
+        erase(2, NorWear::Entries);
+        TEST_ASSERT_TRUE(c.wear.flush());
+        erase(3, 50);
+        test::nor.operationsLeft = 0; // The program fails outright: the page stays erased.
+        TEST_ASSERT_FALSE(c.wear.flush());
+        test::nor.restore();
+        erase(4, NorWear::Entries);
+        TEST_ASSERT_TRUE(c.wear.flush());
+    }
+    Counter c;
+    TEST_ASSERT_TRUE(c.wear.open());
+    const auto s = c.summary();
+    TEST_ASSERT_EQUAL(2 * NorWear::Entries, s.total);
+    TEST_ASSERT_EQUAL(50, s.lost);
 }
 
 // The warning (Settings, Recovery): from 80 % of the rated erases of one block, or the first error.
@@ -174,8 +198,88 @@ void test_the_warning_starts_at_80_percent_or_an_error() {
     TEST_ASSERT_EQUAL(uint32_t(0xffffffffull * 100 / NorWear::RatedErases), s.percent());
 }
 
+// A fold that fails (a worn copy block) is not tried again on every idle pass: five erases and a stall
+// each time. The next start tries again.
+void test_a_failed_fold_is_not_retried_until_the_next_start() {
+    Counter c;
+    TEST_ASSERT_TRUE(c.wear.open());
+    for (uint32_t i = 0; i < 3 * NorWear::LogEntries / 4 + 10; ++i) erase(1 + i % 50, 1);
+    TEST_ASSERT_TRUE(c.wear.flush());
+    TEST_ASSERT_TRUE(c.wear.due());
+    test::nor.operationsLeft = 2; // Two of the copy's erases, then every operation fails.
+    TEST_ASSERT_FALSE(c.wear.fold(scratch));
+    test::nor.restore();
+    TEST_ASSERT_FALSE(c.wear.due());
+    Counter again;
+    TEST_ASSERT_TRUE(again.wear.open());
+    TEST_ASSERT_TRUE(again.wear.due());
+}
+
+// A cut while a new log block is prepared (its erase, its header), stopped outright or half done: the
+// pages before it all count, none twice.
+void test_a_cut_while_the_log_takes_its_next_block_keeps_the_earlier_pages() {
+    constexpr uint32_t Full = (NorWear::Pages - 1) * NorWear::Entries; // A whole log block.
+    for (int torn = 0; torn < 2; ++torn) {
+        for (int cut = 0; cut < 4; ++cut) {
+            test::nor = {};
+            {
+                Counter c;
+                TEST_ASSERT_TRUE(c.wear.open());
+                erase(5, Full);
+                TEST_ASSERT_TRUE(c.wear.flush());
+                erase(6, 10);
+                test::nor.operationsLeft = cut;
+                test::nor.torn = torn;
+                c.wear.flush();
+                test::nor.restore();
+                test::nor.torn = false;
+            }
+            Counter c;
+            TEST_ASSERT_TRUE(c.wear.open());
+            const auto s = c.summary();
+            TEST_ASSERT_TRUE(s.total == Full || s.total == Full + 10);
+            TEST_ASSERT_EQUAL(Full, s.maxErases);
+        }
+    }
+}
+
+// A cut while the first copy is made on an empty room: the next start makes it again, counting from 0.
+void test_a_cut_while_the_first_copy_is_made_starts_again() {
+    for (int torn = 0; torn < 2; ++torn) {
+        for (int cut = 0; cut < 7; ++cut) {
+            test::nor = {};
+            {
+                Counter c;
+                test::nor.operationsLeft = cut;
+                test::nor.torn = torn;
+                c.wear.open();
+                test::nor.restore();
+                test::nor.torn = false;
+            }
+            Counter c;
+            TEST_ASSERT_TRUE(c.wear.open());
+            erase(7, 3);
+            TEST_ASSERT_EQUAL(3, c.summary().total);
+        }
+    }
+}
+
+// A slow erase through the driver's hook: its time logged (the chip's erase time, eraseMs).
+void test_a_slow_erase_through_the_driver_is_logged() {
+    Counter c;
+    TEST_ASSERT_TRUE(c.wear.open());
+    test::nor.eraseMs = NorWear::SlowMs + 7;
+    erase(3, 1);
+    test::nor.eraseMs = 0;
+    TEST_ASSERT_EQUAL(NorWear::SlowMs + 7, c.summary().slowestMs);
+}
+
 int main(int, char **) {
     UNITY_BEGIN();
+    RUN_TEST(test_a_failed_fold_is_not_retried_until_the_next_start);
+    RUN_TEST(test_a_cut_while_the_log_takes_its_next_block_keeps_the_earlier_pages);
+    RUN_TEST(test_a_cut_while_the_first_copy_is_made_starts_again);
+    RUN_TEST(test_a_slow_erase_through_the_driver_is_logged);
     RUN_TEST(test_the_warning_starts_at_80_percent_or_an_error);
     RUN_TEST(test_the_driver_s_erases_are_counted_per_block);
     RUN_TEST(test_the_counts_survive_a_restart_once_flushed);
@@ -183,6 +287,7 @@ int main(int, char **) {
     RUN_TEST(test_a_cut_during_a_fold_loses_nothing_and_counts_nothing_twice);
     RUN_TEST(test_a_cut_during_a_log_write_keeps_the_earlier_pages);
     RUN_TEST(test_a_full_log_counts_what_it_drops);
-    RUN_TEST(test_a_failed_erase_is_counted_as_an_error);
+    RUN_TEST(test_only_a_failed_verify_counts_as_an_error);
+    RUN_TEST(test_a_failed_log_write_leaves_the_later_pages_counted);
     return UNITY_END();
 }

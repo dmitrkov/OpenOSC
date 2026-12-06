@@ -58,12 +58,12 @@ void RecoveryController::message(const char* title, const char* detail) {
 void RecoveryController::showMain() {
     const char* status = disk_.error();
     if (storageReady_) {
-        // A worn NOR (fork #27, read before the USB disk takes the volume); else not the protected format
-        // (fork #25): FORMAT gives it the journal.
+        // A worn NOR (fork #27, read before the USB disk takes the volume; counted on the protected volume
+        // only); else not the protected format (fork #25): FORMAT gives it the journal.
         NorWear::Summary wear;
         const bool worn = disk_.wear(wear) && wear.warning();
         status = !fs_.unmount() || !usb_.start() ? "USB DISK START FAILED"
-               : worn ? "NOR WORN: BACK UP, PLAN A NEW CHIP"
+               : worn ? "USB DISK AVAILABLE, NOR WORN"
                : disk_.unprotected() ? "USB DISK AVAILABLE, NOT PROTECTED" : "USB DISK AVAILABLE";
     }
     state_ = State::Main;

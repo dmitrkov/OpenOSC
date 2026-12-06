@@ -35,8 +35,9 @@ public:
     // block write is unprotected until FORMAT in Recovery.
     bool unprotected() const { return journal_.supported() && !journal_.active(); }
     // The NOR's erase counts (fork #27), counted on the protected volume only: its room past the volume.
-    // wear(): exact, the cache written first and its block used (Local only). keepWear(): the counts in
-    // RAM to the NOR (an unmount). serviceWear(): the log folded while nothing is cached or owned.
+    // wear(): exact when the disk is ours and its cache clean (the cache block holds the counts), else the
+    // last such (Recovery's host, a dirty block); false: none yet. keepWear(): the counts in RAM to the NOR
+    // (an unmount). serviceWear(): the log folded while nothing is dirty and the disk is ours.
     bool wear(NorWear::Summary& summary);
     bool keepWear() { return wear_.flush(); }
     void serviceWear();
@@ -47,6 +48,8 @@ private:
     NorFlash& nor_;
     BlockJournal journal_;
     NorWear wear_;
+    NorWear::Summary wearSummary_{};
+    bool wearKnown_ = false;
     uint32_t sectorSize_ = 512, visibleBytes_ = 0;
     volatile MediaOwner owner_ = MediaOwner::Local;
     // Local writes: one 4 KiB erase block kept in RAM, so its sectors cost one erase, not one each.
