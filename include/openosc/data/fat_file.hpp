@@ -1,13 +1,17 @@
 #pragma once
 #include "openosc/data/status.hpp"
 #include "openosc/storage/filesystem.hpp"
+#include "openosc/storage/sector_buffer.hpp"
 #include "openosc/update/crc32.hpp"
 
 namespace openosc {
 class FatDataFile {
 public:
     static constexpr uint32_t FreeHeadroom = 8192;
-    explicit FatDataFile(Filesystem &fs) : fs_(fs) {}
+    // `sectors`: small writes reach FatFs as whole aligned sectors (NOR wear, fork #26), gathered in 4 KiB
+    // of the LVGL heap from begin() until the tail is written (no static RAM is left for them); none
+    // free, or `sectors` false (a writer of whole sectors), each write goes to FatFs as it comes.
+    explicit FatDataFile(Filesystem &fs, bool sectors = false) : fs_(fs), sectors_(sectors) {}
     ~FatDataFile();
     bool begin(const char *directory, const char *prefix, const char *extension, uint64_t reserveBytes);
     bool write(const void *data, size_t bytes); // A short write (the volume full) is NoSpace.
@@ -24,7 +28,12 @@ public:
 
 private:
     bool fail(DataStatus status);
+    bool flushed(FRESULT result); // A SectorBuffer result: FR_DENIED is NoSpace.
+    void releaseSector();
     Filesystem &fs_;
+    bool sectors_;
+    uint8_t *heap_ = nullptr;
+    storage::SectorBuffer sector_{nullptr};
     FIL file_{};
     bool open_ = false, verifying_ = false, staged_ = false; // staged_: the .TMP exists (until renamed or deleted).
     uint64_t bytes_ = 0, verifiedBytes_ = 0;

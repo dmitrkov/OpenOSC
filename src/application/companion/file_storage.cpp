@@ -158,6 +158,9 @@ FileStorage::Status FileStorage::beginUpload(uint32_t bytes) {
     const auto result = f_open(&file_, stage_, FA_CREATE_NEW | FA_WRITE);
     if (result != FR_OK) return status(result);
     staged_ = upload_ = true;
+    // Its frames are ~100 B: clusters taken up front, the FAT is not rewritten per cluster (fork #26).
+    const auto allocated = storage::preallocate(file_, bytes);
+    if (allocated != FR_OK) return status(allocated);
     left_ = bytes;
     return Status::Ok;
 }

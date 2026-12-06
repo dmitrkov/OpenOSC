@@ -1,6 +1,7 @@
 #pragma once
 #include "ff.h"
 #include <cstddef>
+#include "openosc/storage/sector_buffer.hpp"
 #include "openosc/update/crc32.hpp"
 #include "openosc/update/image_file.hpp"
 
@@ -38,10 +39,14 @@ public:
     void service() { if (abandoned_) cancel(); } // Main loop: closes and removes a detached upload.
 private:
     static int check(const char *path, ImageFile::Kind kind); // 0, -230 (not an image) or -200; uses file_.
+    static void release(); // sector_ and its heap sector end.
     static bool directory(const char *path);
     // The file and the names are static (.bss): the controller holding this object is a local of main(),
     // so its members take stack that the linker's 48 KiB check cannot count. One upload at a time anyway.
     static FIL file_;
+    // Blocks of up to 512 B, the size unknown until end(): gathered into whole sectors (fork #26) in a
+    // sector of the LVGL heap the upload holds.
+    static storage::SectorBuffer sector_;
     bool open_ = false, abandoned_ = false; // abandoned_: its session ended, the file is still open.
     const void *owner_ = nullptr;
     uint32_t written_ = 0;

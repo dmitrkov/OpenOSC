@@ -5,6 +5,7 @@
 #include "openosc/settings/json_workspace.hpp"
 #include "openosc/update/image_check.hpp"
 #include "openosc/platform/watchdog.hpp"
+#include "lvgl.h"
 #include <cstdio>
 #include <cstring>
 #include <memory>
@@ -12,11 +13,24 @@
 
 namespace openosc {
 FIL FirmwareUpload::file_{};
+namespace {
+// The upload's whole sectors gather in the LVGL heap from the first block to end() (fork #26): no static
+// RAM is left for a buffer of its own, and the JSON text workspace is the wireless link's DMA scratch.
+// None free: the blocks go to FatFs as they come, as before.
+uint8_t *sector = nullptr;
+} // namespace
+storage::SectorBuffer FirmwareUpload::sector_{nullptr};
+void FirmwareUpload::release() {
+    lv_free(sector);
+    sector = nullptr;
+    sector_ = storage::SectorBuffer(nullptr);
+}
 char FirmwareUpload::name_[NameBytes]{}, FirmwareUpload::temporary_[PathBytes]{}, FirmwareUpload::final_[PathBytes]{},
     FirmwareUpload::aside_[PathBytes]{};
 void FirmwareUpload::cancel() {
     if (!open_) return;
     f_close(&file_); f_unlink(temporary_);
+    release();
     open_ = abandoned_ = false; owner_ = nullptr;
 }
 bool FirmwareUpload::path(const char *name, char *out, size_t size, const char *suffix) {
@@ -37,12 +51,16 @@ int FirmwareUpload::write(const void *owner, const char *name, uint32_t offset, 
             !path(name, aside_, sizeof aside_, ".OLD") || directory(final_)) return -257;
         if (f_open(&file_, temporary_, FA_WRITE | FA_CREATE_ALWAYS) != FR_OK) return -200;
         open_ = true; owner_ = owner; written_ = 0; crc_ = Crc32(); std::strcpy(name_, name);
+        sector = static_cast<uint8_t *>(lv_malloc(storage::SectorBuffer::Bytes));
+        sector_ = storage::SectorBuffer(sector);
     } else if (!open_ || owner_ != owner || offset != written_ || std::strcmp(name, name_)) {
         if (open_ && owner_ == owner) cancel();
         return -222;
     }
     UINT done = 0;
-    if (storage::writeLinked(file_, data, UINT(size), done) != FR_OK || done != size) { cancel(); return -200; } // Also a full volume.
+    const FRESULT written = sector_.enabled() ? sector_.write(file_, data, UINT(size), done)
+                                              : storage::writeLinked(file_, data, UINT(size), done);
+    if (written != FR_OK || done != size) { cancel(); return -200; } // Also a full volume.
     crc_.update(data, size); written_ += uint32_t(size);
     return 0;
 }
@@ -73,8 +91,10 @@ int FirmwareUpload::end(const void *owner, uint32_t &bytes, uint32_t &crc) {
     // FatFs does not lock: <name> is not replaced while an SCPI or wireless reader has a file open. The
     // upload stays open: END? may be sent again once the reader is done.
     if (storage::openReaders) return -221;
-    const FRESULT closed = f_close(&file_);
+    const FRESULT tail = sector_.enabled() ? sector_.flush(file_) : FR_OK, closed = f_close(&file_);
+    release();
     open_ = false; owner_ = nullptr;
+    if (tail != FR_OK) { f_unlink(temporary_); return -200; } // Also a full volume; the existing file stays.
     // The extension is the name's: .TMP says nothing about the kind.
     int code = closed == FR_OK ? check(temporary_, ImageFile::kind(final_)) : -200;
     if (!code && directory(final_)) code = -257;

@@ -13,7 +13,7 @@ class RamDisk : public openosc::SectorDevice {
 public:
     // The journaled volume: 14 MiB of 4 KiB sectors (BlockJournal::StockDiskBytes, block_device.cpp).
     static constexpr uint32_t SectorBytes = 4096, Sectors = 14 * 1024 * 1024 / SectorBytes;
-    RamDisk() : bytes(size_t(Sectors) * SectorBytes, 0xff) {}
+    RamDisk() : bytes(size_t(Sectors) * SectorBytes, 0xff), writes(Sectors, 0) {}
     uint32_t sectorSize() const override { return SectorBytes; }
     uint32_t sectorCount() const override { return Sectors; }
     bool read(uint32_t sector, uint8_t* data) override {
@@ -37,6 +37,7 @@ public:
                 }
         }
         std::memcpy(target, data, SectorBytes);
+        ++writes[sector];
         return true;
     }
     bool sync() override { return true; }
@@ -44,6 +45,14 @@ public:
     const char* error() const override { return refusal; }
     uint8_t* sector(uint32_t index) { return &bytes[size_t(index) * SectorBytes]; }
     std::vector<uint8_t> bytes;
+    // Writes each sector took: on the device each is a journaled block write, an erase of its home block
+    // (NOR wear, fork #26).
+    std::vector<uint32_t> writes;
+    uint32_t written() const {
+        uint32_t sum = 0;
+        for (const uint32_t n : writes) sum += n;
+        return sum;
+    }
     bool locked = false, failing = false;
     int writesLeft = -1; // Sector writes before a power cut; -1: no cut.
     const char* refusal = nullptr;
