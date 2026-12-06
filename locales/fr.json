@@ -551,6 +551,7 @@
         "msg_storage_error_settings_may_not_save": "Erreur stockage : sauvegarde réglages incertaine",
         "msg_storage_full_settings_will_not_save": "Stockage plein : réglages non sauvegardés",
         "msg_saved_at_power_off": "Sauvé à l'extinction",
+        "msg_saves_when_settings_closes": "Sauvé à la fermeture du menu",
         "msg_reference_needs_a_completed_frame": "La référence exige une trame complète",
         "msg_xy_needs_ch1_ch2_enabled_and_visible": "XY exige CH1 + CH2 actifs et visibles",
         "msg_reference_needs_a_visible_y_t_channel": "La référence exige un canal Y-T visible",

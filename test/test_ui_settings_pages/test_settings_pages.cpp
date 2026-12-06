@@ -94,7 +94,7 @@ void page(ui::SettingsMenu &settings, const Preferences &prefs, const ui::MenuPa
         navigator.reset(row);
         const ui::SettingsProperties rows(settings, prefs, prefs.scope.runMode);
         if (settings.information()) ui::SettingsView(menu, palette).information(settings, {0x852018, 16u << 20, 12000u << 10, true});
-        else ui::SettingsView(menu, palette).menu(settings, rows, navigator, tr(TextId::MsgSavedAtPowerOff));
+        else ui::SettingsView(menu, palette).menu(settings, rows, navigator, tr(TextId::MsgSavesWhenSettingsCloses));
         std::snprintf(where, sizeof where, "%s %s row %u", i18n::code(i18n::language()), settings.title(), row);
         shot(where);
         if (settings.information()) break;

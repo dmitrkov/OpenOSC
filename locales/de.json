@@ -1031,6 +1031,7 @@
     "msg_storage_error_settings_may_not_save": "Speicherfehler: Einstellungen werden möglicherweise nicht gespeichert",
     "msg_storage_full_settings_will_not_save": "Speicher voll: Einstellungen werden nicht gespeichert",
     "msg_saved_at_power_off": "Beim Ausschalten gespeichert",
+    "msg_saves_when_settings_closes": "Wird beim Schließen gespeichert",
     "msg_reference_needs_a_completed_frame": "Referenz benötigt ein vollständig erfasstes Bild",
     "msg_xy_needs_ch1_ch2_enabled_and_visible": "XY benötigt CH1 und CH2, aktiviert und sichtbar",
     "msg_reference_needs_a_visible_y_t_channel": "Referenz benötigt einen sichtbaren Y-T-Kanal",

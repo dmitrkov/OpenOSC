@@ -536,7 +536,7 @@ void ApplicationController::showSettings() {
     i18n::format<TextId::SettingsSavedTo>(saved, sizeof saved, storage::Layout::SettingsFile);
     saveShownPending_ = saves_.settingsPending();
     const char* status = preferences_.error() ? preferences_.error() : !saves_.settingsPending() ? saved
-                       : saveProblem_ ? saveProblem_ : tr(TextId::MsgSavedAtPowerOff);
+                       : saveProblem_ ? saveProblem_ : tr(TextId::MsgSavesWhenSettingsCloses);
     view_.settings(settingsMenu_, settingsRows(), navigator_, status);
 }
 }
