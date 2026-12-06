@@ -170,6 +170,9 @@ public:
     // raw stream (log, serial output). Settling readings (OverloadSettle, RangeSettle) are here too.
     const Result &latest() const { return latest_; }
     const Result &live() const { return shown_; }
+    // The voltage on the jack for the high-voltage warning: live(), so not the false reading of an AUTO
+    // range change; a thermocouple's the chip's millivolts, since live() then holds the temperature.
+    const Result &probes() const { return shown_.primary.quantity == Quantity::Temperature ? latest_ : shown_; }
     const TemperatureSettings &temperatureSettings() const { return temperatureSettings_; }
     bool thermocouple() const { return thermocouple_; }
     void startupJunction(std::optional<int16_t> reading) { startupJunction_ = reading; }

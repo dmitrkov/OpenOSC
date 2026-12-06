@@ -21,7 +21,7 @@ uint8_t segment(char c) { // Decoder::character's patterns.
 }
 struct Bytes { uint8_t data[Packet::Bytes]{0xff}; };
 // A DC packet. text: the five digit positions, left to right (' ' blank), a '.' before the digit that
-// carries the point (bit 4); its place sets the decimals and so the range. unit: 'V' or 'A'.
+// carries the point (bit 4); its place sets the decimals and so the range. unit: 'V', 'A' or 'm' (mV).
 Bytes packet(const char *text, char unit, RangeMode range) {
     Bytes b;
     auto *p = b.data + 1;
@@ -35,7 +35,7 @@ Bytes packet(const char *text, char unit, RangeMode range) {
     }
     TEST_ASSERT_EQUAL_UINT(0, position);
     p[10] = uint8_t(0x10 | (range == RangeMode::Auto ? 0x04 : 0x08)); // DC; AUTO or MANUAL.
-    p[15] = unit == 'A' ? 0x01 : 0x02;
+    p[15] = unit == 'A' ? 0x01 : unit == 'm' ? 0x0a : 0x02; // A; m and V; V.
     b.data[17] = Packet::checksum(b.data);
     return b;
 }
@@ -167,19 +167,30 @@ void test_expire_forgets_the_range() {
     volts(s, " 4.500", 10100 * Ms);
     TEST_ASSERT_DOUBLE_WITHIN(1e-9, 4.5, s.live().primary.si);
 }
-// The high-voltage warning follows live(): 22 V DC stepping to 45 V gives a false 230 V first (the old
+// The high-voltage warning follows probes(): 22 V DC stepping to 45 V gives a false 230 V first (the old
 // digits at the 250 V range's scale), above the 60 V threshold; it must not flash the warning.
 void test_voltage_warning_ignores_the_false_reading() {
     Session s;
     VoltageWarningState warning;
     const VoltageWarning settings; // 60 V DC.
     volts(s, "22.000", 0);
-    TEST_ASSERT_FALSE(warning.update(settings, s.live()));
+    TEST_ASSERT_FALSE(warning.update(settings, s.probes()));
     volts(s, "230.00", 500 * Ms);
     TEST_ASSERT_TRUE(settings.warns(s.latest(), false)); // The raw packet would.
-    TEST_ASSERT_FALSE(warning.update(settings, s.live()));
+    TEST_ASSERT_FALSE(warning.update(settings, s.probes()));
     volts(s, " 45.00", 1000 * Ms);
-    TEST_ASSERT_FALSE(warning.update(settings, s.live()));
+    TEST_ASSERT_FALSE(warning.update(settings, s.probes()));
+}
+// A thermocouple's live() is a temperature, which never warns; the jack still carries the chip's
+// millivolts, and an overload there is an unknown voltage on it (VoltageWarning::warns).
+void test_voltage_warning_on_a_thermocouple_follows_the_millivolts() {
+    Session s;
+    s.thermocouple(true, 0);
+    VoltageWarningState warning;
+    const VoltageWarning settings;
+    feed(s, " 0.L  ", 'm', RangeMode::Auto, 100 * Ms);
+    TEST_ASSERT_EQUAL(Quantity::Temperature, s.live().primary.quantity);
+    TEST_ASSERT_TRUE(warning.update(settings, s.probes()));
 }
 
 int main(int, char **) {
@@ -197,5 +208,6 @@ int main(int, char **) {
     RUN_TEST(test_charge_skips_the_false_reading_with_hold_before_the_function);
     RUN_TEST(test_expire_forgets_the_range);
     RUN_TEST(test_voltage_warning_ignores_the_false_reading);
+    RUN_TEST(test_voltage_warning_on_a_thermocouple_follows_the_millivolts);
     return UNITY_END();
 }
