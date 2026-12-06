@@ -1224,6 +1224,7 @@
             "short": "Мощность Wi-Fi"
         },
         "companion_find_networks": "Найти сети Wi-Fi",
+        "fork_connect_phone": "Подключить телефон",
         "companion_wifi_scpi": "SCPI по Wi-Fi",
         "companion_bluetooth": "Bluetooth LE",
         "companion_sleep_idle": "Сон при простое",

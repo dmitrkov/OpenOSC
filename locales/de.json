@@ -321,6 +321,7 @@
     "companion_wifi_mode": "WLAN-Modus",
     "companion_tx_power": "WLAN-Sendeleistung",
     "companion_find_networks": "WLAN-Netzwerke suchen",
+    "fork_connect_phone": "Telefon verbinden",
     "companion_wifi_scpi": "WLAN-SCPI",
     "companion_bluetooth": "Bluetooth LE",
     "companion_sleep_idle": "Bei Inaktivität in Standby",

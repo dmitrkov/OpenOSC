@@ -46,4 +46,6 @@ def ui(root):
 def lvgl(root):
     """LVGL itself and the firmware's fonts (C)."""
     root = Path(root)
-    return sorted((root / "vendor/lvgl/src").rglob("*.c")) + sorted((root / "src/ui/fonts").glob("*.c"))
+    # qr_generator.c: the QR generator LVGL vendors, built for the fork's "Connect phone" page.
+    return (sorted((root / "vendor/lvgl/src").rglob("*.c")) + sorted((root / "src/ui/fonts").glob("*.c"))
+            + [root / "src/ui/components/qr_generator.c"])

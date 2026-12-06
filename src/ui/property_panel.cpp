@@ -88,4 +88,82 @@ void ApplicationView::frequencyEditor(const ui::FrequencyEditor &editor) {
     plot::Format::quantity(editor.value() / 1000.0, editor.baseUnit(), text, sizeof text);
     ui::MenuRow(menu_, 139, 25, TextId::FrequencyDraft, text, false, menuPalette_);
 }
+// The Wi-Fi password page: the network at the right of the title, the text typed so far in a frame,
+// the keys (one object, KeyboardView) and two lines saying what F1-F4 do.
+void ApplicationView::passwordKeyboard(const ui::Keyboard &keys, const char *network) {
+    menuFrame(TextId::MsgWiFiPassword, true);
+    auto *name = label(menu_, network ? network : "", 150, 4);
+    lv_obj_set_size(name, 144, 16);
+    lv_label_set_long_mode(name, LV_LABEL_LONG_MODE_DOTS);
+    lv_obj_set_style_text_align(name, LV_TEXT_ALIGN_RIGHT, 0);
+    lv_obj_set_style_text_color(name, lv_color_hex(menuPalette_.secondary), 0);
+    auto *frame = lv_obj_create(menu_);
+    lv_obj_remove_style_all(frame);
+    lv_obj_set_pos(frame, 8, 24);
+    lv_obj_set_size(frame, ui::KeyboardView::Width, 22);
+    lv_obj_set_style_border_width(frame, 1, 0);
+    lv_obj_set_style_border_color(frame, lv_color_hex(menuPalette_.accent), 0);
+    lv_obj_set_style_radius(frame, 2, 0);
+    // The end of a long text stays in view: the last characters, after two dots.
+    constexpr unsigned Shown = 28;
+    char typed[Shown + 1];
+    const unsigned length = keys.length();
+    if (length > Shown) {
+        typed[0] = typed[1] = '.';
+        std::memcpy(typed + 2, keys.text() + length - (Shown - 2), Shown - 2);
+        typed[Shown] = '\0';
+    } else {
+        std::memcpy(typed, keys.text(), length);
+        typed[length] = '\0';
+    }
+    auto *text = label(menu_, typed, 14, 26);
+    lv_obj_set_style_text_font(text, font(14), 0);
+    lv_obj_set_size(text, 236, 18);
+    lv_label_set_long_mode(text, LV_LABEL_LONG_MODE_CLIP);
+    char count[12];
+    std::snprintf(count, sizeof count, "%u/%u", length, ui::Keyboard::Capacity);
+    auto *counter = label(menu_, count, 252, 27);
+    lv_obj_set_size(counter, 40, 16);
+    lv_obj_set_style_text_align(counter, LV_TEXT_ALIGN_RIGHT, 0);
+    lv_obj_set_style_text_color(counter, lv_color_hex(menuPalette_.secondary), 0);
+    keyboardView_.create(menu_, 8, 49);
+    keyboardView_.update(keys, menuPalette_);
+    char hint[64];
+    const auto line = [&](int x, int y, const char *key, const char *what) {
+        std::snprintf(hint, sizeof hint, "%s %s", key, what);
+        auto *object = label(menu_, hint, x, y);
+        lv_obj_set_size(object, 142, 16);
+        lv_label_set_long_mode(object, LV_LABEL_LONG_MODE_DOTS);
+        lv_obj_set_style_text_color(object, lv_color_hex(menuPalette_.secondary), 0);
+    };
+    const int below = 49 + ui::KeyboardView::Height + 3;
+    line(8, below, "F1", keys.nextLayerName());
+    line(154, below, "F2", tr(TextId::CompanionDeleteLast));
+    line(8, below + 15, "F3", tr(TextId::CompanionConnect));
+    line(154, below + 15, "F4", tr(TextId::Back));
+}
+// The "Connect phone" page: the code at the left, what it leads to at the right.
+void ApplicationView::connectPhone(const char *code, const char *network, const char *password, const char *address) {
+    menuFrame(TextId::ForkConnectPhone, true);
+    constexpr int Side = 148, Top = 26, Left = 8, TextX = Left + Side + 8, TextWidth = 304 - TextX - 8;
+    const bool coded = qrCode_.encode(code);
+    if (coded) qrCode_.create(menu_, Left, Top, Side);
+    int y = Top;
+    const auto pair = [&](TextId name, const char *value) {
+        if (!value || !*value) return;
+        auto *caption = label(menu_, tr(name), coded ? TextX : Left, y);
+        lv_obj_set_size(caption, coded ? TextWidth : 288, 16);
+        lv_label_set_long_mode(caption, LV_LABEL_LONG_MODE_DOTS);
+        lv_obj_set_style_text_color(caption, lv_color_hex(menuPalette_.secondary), 0);
+        auto *text = label(menu_, value, coded ? TextX : Left, y + 16);
+        lv_obj_set_width(text, coded ? TextWidth : 288);
+        lv_label_set_long_mode(text, LV_LABEL_LONG_MODE_WRAP);
+        lv_obj_update_layout(text);
+        y += 16 + std::max<int>(16, lv_obj_get_height(text)) + 6;
+    };
+    pair(TextId::CompanionNetwork, network);
+    pair(TextId::CompanionApPassword, password);
+    pair(TextId::CompanionAddress, address);
+    if (!coded && y == Top) label(menu_, tr(TextId::CompanionOffline), Left, Top);
+}
 } // namespace openosc

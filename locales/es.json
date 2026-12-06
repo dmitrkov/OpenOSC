@@ -1690,6 +1690,7 @@
             "full": "Potencia TX Wi-Fi",
             "short": "Potencia TX"
         },
+        "fork_connect_phone": "Conectar teléfono",
         "companion_find_networks": {
             "full": "Buscar redes Wi-Fi",
             "short": "Buscar redes"
