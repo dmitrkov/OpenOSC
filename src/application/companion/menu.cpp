@@ -426,12 +426,13 @@ void ApplicationController::serviceCompanion(uint32_t now, scpi::Engine &engine)
         using Phase = companion::UploadWake::Phase;
         using State = companion::Link::State;
         const auto state = link.state();
-        const auto phase = state == State::Off ? Phase::Asleep : state == State::Starting ? Phase::Waking
-                         : state == State::On ? Phase::Awake : Phase::Other;
-        const auto action = uploadWake.poll({now, phase, link.status().upload, storage::publishedCount(),
-                                             link.status().mode == Mode::Station && link.status().ip != 0,
-                                             battery_.state().companionLow, !link.time(now),
-                                             bool(link.status().flags & Flag::TimeValid)});
+        const auto phase = state == State::Off || state == State::Unavailable ? Phase::Asleep
+                         : state == State::Starting ? Phase::Waking : state == State::On ? Phase::Awake : Phase::Other;
+        const auto &status = link.status();
+        const auto action = uploadWake.poll({now, phase, status.upload, storage::publishedCount(),
+                                             status.mode == Mode::Station && status.ip != 0, battery_.state().companionLow,
+                                             !link.time(now), bool(status.flags & Flag::TimeValid),
+                                             status.scpiSession || status.signals.apClients != 0});
         if (action == companion::UploadWake::Action::Wake) link.start(true);
         else if (action == companion::UploadWake::Action::Sleep) link.stop();
         else if (action == companion::UploadWake::Action::Clock && link.request(Command::Clock)) uploadWake.clockSent();

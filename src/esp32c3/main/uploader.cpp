@@ -92,7 +92,8 @@ void Uploader::poll(bool online, bool timeValid) {
     if (online && !online_.load()) reconnected_ = true; // A stalled file goes again.
     online_ = online;
     timeValid_ = timeValid;
-    if (enabled() && online && !task_ && xTaskCreate(runTask, "uploader", 8192, this, tskIDLE_PRIORITY + 1, &task_) != pdPASS) {
+    // The TLS handshake runs on this stack, under the client's calls (the remote relay's task: 6 KiB).
+    if (enabled() && online && !task_ && xTaskCreate(runTask, "uploader", 10240, this, tskIDLE_PRIORITY + 1, &task_) != pdPASS) {
         task_ = nullptr;
         ESP_LOGW("uploader", "Could not start the upload task");
     }
@@ -153,6 +154,7 @@ void Uploader::run() {
         sending_ = true;
         const auto result = send(kind, picks_[kind]);
         sending_ = false;
+        blocked_ = result == Result::Busy; // Waiting for the instrument does not keep the module awake.
         switch (result) {
         case Result::Sent:
         case Result::Skip:
@@ -176,10 +178,11 @@ bool Uploader::scan() {
         uint32_t highest[UploadKindCount]{};
         upload::Pick picks[UploadKindCount]{};
         {
-            FileSession session(files_, pdMS_TO_TICKS(1000));
-            if (!session.claimed()) return false;
             for (unsigned folder = 0; folder < UploadKindCount; ++folder) {
                 if (!firstOfFolder(folder)) continue;
+                // A session per folder: the instrument takes a new path only once Close ended the listing.
+                FileSession session(files_, pdMS_TO_TICKS(1000));
+                if (!session.claimed()) return false;
                 if (session.path(UploadKinds[folder].folder) != Status::Ok) return false;
                 const auto opened = session.call(Operation::List);
                 if (opened == Status::Missing) continue; // Not made yet, or formatted: nothing there.
@@ -235,7 +238,8 @@ Uploader::Result Uploader::send(unsigned kind, const upload::Pick &pick) {
     std::snprintf(path, sizeof path, "%s/%s", UploadKinds[kind].folder, pick.name);
     char device[ApNameBytes + 1] = "OpenOSC";
     networkName(device);
-    Destination destinations[2]{};
+    auto &destinations = destinations_; // Off the task's stack, which the TLS handshake needs.
+    destinations[0] = destinations[1] = {};
     bool use[2] = {settings.telegram(), settings.webhook()};
     auto &telegram = destinations[0];
     telegram.label = "Telegram";
@@ -257,7 +261,7 @@ Uploader::Result Uploader::send(unsigned kind, const upload::Pick &pick) {
         // HTTPS checks the certificate's dates: wait for the clock (SNTP in Station mode).
         if (!std::strncmp(destinations[d].url, "https://", 8) && !timeValid_.load()) return Result::Busy;
         Report result{};
-        const auto outcome = post(destinations[d], path, result);
+        const auto outcome = post(destinations[d], path, pick.size, result);
         if (outcome == Result::Retry || outcome == Result::Busy) return outcome;
         delivered_ |= uint8_t(1u << d);
         if (outcome == Result::Skip) {
@@ -271,24 +275,14 @@ Uploader::Result Uploader::send(unsigned kind, const upload::Pick &pick) {
     return skipped && !sent ? Result::Skip : Result::Sent;
 }
 
-// The instrument's size of the file now (the folder listing's may be older) sets the Content-Length.
-Uploader::Result Uploader::post(const Destination &destination, const char *path, Report &result) {
-    char head[512], tail[64];
+// The connection first (TLS can take seconds), then the file's bytes in one session with the instrument:
+// its file requests, which hold back captures, last only while the bytes are read. `size`: the folder's,
+// checked against the instrument's when it opens the file.
+Uploader::Result Uploader::post(const Destination &destination, const char *path, uint32_t size, Report &result) {
     const char *name = std::strrchr(path, '/') + 1;
-    const size_t headSize = upload::multipartHead(head, sizeof head, destination.fields, destination.count, destination.fileField, name);
-    const size_t tailSize = upload::multipartTail(tail, sizeof tail);
+    const size_t headSize = upload::multipartHead(head_, sizeof head_, destination.fields, destination.count, destination.fileField, name);
+    const size_t tailSize = upload::multipartTail(tail_, sizeof tail_);
     if (!headSize || !tailSize) return Result::Skip;
-    FileSession session(files_, pdMS_TO_TICKS(5000));
-    if (!session.claimed()) return Result::Busy;
-    uint32_t left = 0;
-    auto status = session.path(path);
-    if (status == Status::Ok) status = session.download(left);
-    if (status == Status::Missing) { // Deleted meanwhile.
-        result.status = 0;
-        std::snprintf(result.text, sizeof result.text, "Deleted before it was sent");
-        return Result::Skip;
-    }
-    if (status != Status::Ok) return Result::Busy; // Writing, a recording or the instrument's own browser.
     esp_http_client_config_t config{};
     config.url = destination.url;
     config.method = HTTP_METHOD_POST;
@@ -308,17 +302,35 @@ Uploader::Result Uploader::post(const Destination &destination, const char *path
     std::snprintf(type, sizeof type, "multipart/form-data; boundary=%s", upload::Boundary);
     esp_http_client_set_header(client, "Content-Type", type);
     if (*destination.authorization) esp_http_client_set_header(client, "Authorization", destination.authorization);
-    const int length = int(headSize + left + tailSize);
+    const int length = int(headSize + size + tailSize);
     if (esp_http_client_open(client, length) != ESP_OK) return Result::Retry;
-    if (esp_http_client_write(client, head, int(headSize)) != int(headSize)) return Result::Retry;
-    while (left) {
-        const uint8_t *data = nullptr;
-        unsigned got = 0;
-        if (session.read(data, got, left) != Status::Ok) return Result::Busy; // The request stays short: the server drops it.
-        if (esp_http_client_write(client, reinterpret_cast<const char *>(data), int(got)) != int(got)) return Result::Retry;
-        left -= got;
+    if (esp_http_client_write(client, head_, int(headSize)) != int(headSize)) return Result::Retry;
+    {
+        FileSession session(files_, pdMS_TO_TICKS(5000));
+        if (!session.claimed()) return Result::Busy;
+        uint32_t left = 0;
+        auto status = session.path(path);
+        if (status == Status::Ok) status = session.download(left);
+        if (status == Status::Missing) { // Deleted meanwhile.
+            result.status = 0;
+            std::snprintf(result.text, sizeof result.text, "Deleted before it was sent");
+            return Result::Skip;
+        }
+        if (status != Status::Ok) return Result::Busy; // Writing, a recording or the instrument's own browser.
+        if (left != size) { // Changed since the folder was read: read it again.
+            scanned_ = false;
+            return Result::Busy;
+        }
+        while (left) {
+            const uint8_t *data = nullptr;
+            unsigned got = 0;
+            // Cut short, the request is incomplete and the server drops it: an attempt like a failed send.
+            if (session.read(data, got, left) != Status::Ok) return Result::Retry;
+            if (esp_http_client_write(client, reinterpret_cast<const char *>(data), int(got)) != int(got)) return Result::Retry;
+            left -= got;
+        }
     }
-    if (esp_http_client_write(client, tail, int(tailSize)) != int(tailSize)) return Result::Retry;
+    if (esp_http_client_write(client, tail_, int(tailSize)) != int(tailSize)) return Result::Retry;
     if (esp_http_client_fetch_headers(client) < 0) return Result::Retry;
     result.status = esp_http_client_get_status_code(client);
     const int read = esp_http_client_read(client, result.text, sizeof result.text - 1);

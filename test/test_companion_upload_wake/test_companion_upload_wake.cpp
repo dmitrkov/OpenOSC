@@ -14,7 +14,7 @@ using Phase = UploadWake::Phase;
 namespace {
 UploadWake::Input in(uint32_t now, Phase phase, UploadState state, uint32_t published = 0, bool address = true,
                      bool low = false, bool clockNeeded = false, bool timeValid = false) {
-    return {now, phase, state, published, address, low, clockNeeded, timeValid};
+    return {now, phase, state, published, address, low, clockNeeded, timeValid, false};
 }
 } // namespace
 
@@ -104,6 +104,25 @@ void test_the_clock_wait_ends_after_a_minute() {
     wake.poll(in(1000, Phase::Awake, UploadState::Empty, 0, true, false, true, false));
     TEST_ASSERT_EQUAL(int(Action::Sleep), int(wake.poll(in(61000, Phase::Awake, UploadState::Empty, 0, true, false, true, false))));
 }
+// The link forgets the module's status when it sleeps (Link::finish): the last state reported awake counts.
+void test_the_state_reported_awake_counts_while_asleep() {
+    UploadWake wake;
+    wake.poll(in(0, Phase::Awake, UploadState::Empty));
+    TEST_ASSERT_EQUAL(int(Action::Wake), int(wake.poll(in(1000, Phase::Asleep, UploadState::Unknown, 1))));
+    wake.poll(in(2000, Phase::Awake, UploadState::Pending, 1));
+    wake.poll(in(9000, Phase::Awake, UploadState::Pending, 1, false));
+    wake.poll(in(70000, Phase::Awake, UploadState::Pending, 1, false)); // No network: Sleep.
+    TEST_ASSERT_EQUAL(int(Action::Wake), int(wake.poll(in(901000, Phase::Asleep, UploadState::Unknown, 1))));
+}
+// Someone on the module (an SCPI session, a phone on its access point): no longer the quiet wake's module.
+void test_a_client_takes_over_a_quiet_wake() {
+    UploadWake wake;
+    wake.poll(in(0, Phase::Asleep, UploadState::Unknown));
+    UploadWake::Input input = in(1000, Phase::Awake, UploadState::Off);
+    input.inUse = true;
+    TEST_ASSERT_EQUAL(int(Action::None), int(wake.poll(input)));
+    TEST_ASSERT_EQUAL(int(Action::None), int(wake.poll(in(2000, Phase::Awake, UploadState::Off))));
+}
 void test_the_user_takes_over_a_quiet_wake() {
     UploadWake wake;
     wake.poll(in(0, Phase::Asleep, UploadState::Unknown));
@@ -124,6 +143,8 @@ int main() {
     RUN_TEST(test_the_start_wake_sets_the_clock);
     RUN_TEST(test_no_wait_for_the_clock_without_a_network);
     RUN_TEST(test_the_clock_wait_ends_after_a_minute);
+    RUN_TEST(test_the_state_reported_awake_counts_while_asleep);
+    RUN_TEST(test_a_client_takes_over_a_quiet_wake);
     RUN_TEST(test_the_user_takes_over_a_quiet_wake);
     return UNITY_END();
 }

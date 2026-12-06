@@ -102,6 +102,7 @@ private:
     Command pending_{}, stopCommand_ = Command::Sleep;
     i18n::TextId notice_ = i18n::TextId::Count; // Count: no notice.
     uint32_t deadline_ = 0, blockedAt_ = 0, statusAt_ = 0, exchangeAt_ = 0, utc_ = 0, utcAt_ = 0;
+    bool quiet_ = false; // The last wake without the "Waking" notice (fork #29): its restart is quiet too.
     unsigned revision_ = 0, outputSize_ = 0, networkCount_ = 0;
     uint8_t sequence_ = 0, session_ = 0, inputSize_ = 0, inputAt_ = 0;
     uint8_t ceiling_ = PreferredSpeed; // The Speeds[] index the next Link asks for at most.

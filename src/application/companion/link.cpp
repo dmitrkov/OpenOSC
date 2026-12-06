@@ -78,6 +78,7 @@ bool Link::begin(bool quiet) {
     if (state_ != State::Off && state_ != State::Unavailable && state_ != State::Debug) return false;
     if (state_ == State::Debug && deadline_) return false;
     state_ = State::Starting;
+    quiet_ = quiet;
     notice_ = quiet ? TextId::Count : TextId::MsgWakingTheCompanion;
     status_ = {};
     networkCount_ = 0;
@@ -449,7 +450,7 @@ void Link::expire(uint32_t now, InstrumentUsb &usb) {
 // and drops the request unsent; the wake pulse and Hello go at Baud, and Link agrees the speed again.
 void Link::restart(InstrumentUsb &usb) {
     finish(usb, State::Off);
-    begin();
+    begin(quiet_); // A module woken to send files (fork #29) stays without the "Waking" notice.
 }
 // The next request carries the reject flag, which ends the module's session (its client sees the
 // connection close and can connect again); the engine drops what it had for that session.

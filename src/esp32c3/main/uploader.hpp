@@ -32,7 +32,8 @@ public:
     // Keeps the module awake: a file on its way, or files waiting for a network that is there (with the
     // time HTTPS needs: a network without the internet must not hold it awake).
     bool busy() const {
-        return sending_.load() || (enabled() && online_.load() && timeValid_.load() && !stalled_.load() && !empty_.load());
+        return sending_.load() ||
+               (enabled() && online_.load() && timeValid_.load() && !stalled_.load() && !empty_.load() && !blocked_.load());
     }
     View view() const;
 
@@ -44,7 +45,7 @@ private:
     bool enabled() const { return enabled_.load(); }
     bool scan(); // False: the instrument's files could not be read now.
     Result send(unsigned kind, const upload::Pick &pick);
-    Result post(const Destination &destination, const char *path, Report &report);
+    Result post(const Destination &destination, const char *path, uint32_t size, Report &report);
     void storeNumbers();
     void report(Report &into, const char *file, const char *destination, int status, const char *text);
 
@@ -59,8 +60,10 @@ private:
     uint8_t delivered_ = 0; // A bit per destination that took the current file already.
     uint32_t current_ = 0;  // Its kind << 24 | number: a new file starts with no destination done.
     Report sent_{}, skipped_{};
+    Destination destinations_[2]{}; // The task's, off its stack.
+    char head_[512]{}, tail_[64]{};
     std::atomic<bool> enabled_{false}, online_{false}, timeValid_{false}, scanned_{false}, empty_{false},
-        sending_{false}, stalled_{false}, reconnected_{false}, forget_{false};
+        sending_{false}, stalled_{false}, reconnected_{false}, forget_{false}, blocked_{false};
     std::atomic<unsigned> revision_{0};
 };
 }
