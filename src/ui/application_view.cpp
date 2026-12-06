@@ -18,6 +18,7 @@ constexpr int AdjustmentWidth = 176, AdjustmentHeight = 54;
 constexpr uint32_t AdjustmentDuration = 1250;
 }
 void ApplicationView::build(const Theme &theme) {
+    reserveMenuPages(); // The first build, on an empty LVGL heap: kept objects at its start, not amid others.
     const auto shell = host_.shell(); // A rebuild: the screen in front, restored below.
     host_.clear(); battery_.clear();
     if (menu_) lv_obj_delete(menu_);

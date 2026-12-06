@@ -31,11 +31,28 @@ void test_an_empty_range_paints_nothing() {
     TEST_ASSERT_EQUAL(0, StackDepth::untouched());
     StackDepth::paint(words + 20, words + 10); // A frame below the guard: nothing to count.
     TEST_ASSERT_EQUAL(0, StackDepth::painted());
+    TEST_ASSERT_EQUAL(0, StackDepth::untouched());
+}
+// Only [from, to): the guard below and the caller's frame above keep their words.
+void test_paint_stays_inside_its_range() {
+    for (auto &word : words) word = 0x11111111u;
+    StackDepth::paint(words + 10, words + 40);
+    TEST_ASSERT_EQUAL(30, StackDepth::painted());
+    TEST_ASSERT_EQUAL_HEX32(0x11111111u, words[9]);
+    TEST_ASSERT_EQUAL_HEX32(StackDepth::Pattern, words[10]);
+    TEST_ASSERT_EQUAL_HEX32(StackDepth::Pattern, words[39]);
+    TEST_ASSERT_EQUAL_HEX32(0x11111111u, words[40]);
+}
+// What the caller keeps below its frame (fork): the stack pointer, less a margin, as the top.
+void test_the_top_below_a_stack_pointer() {
+    TEST_ASSERT_TRUE(words + 36 == StackDepth::topBelow(words + 100, 256));
 }
 
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_a_painted_stack_reports_how_much_was_never_reached);
     RUN_TEST(test_an_empty_range_paints_nothing);
+    RUN_TEST(test_paint_stays_inside_its_range);
+    RUN_TEST(test_the_top_below_a_stack_pointer);
     return UNITY_END();
 }
