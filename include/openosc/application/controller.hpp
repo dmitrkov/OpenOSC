@@ -3,7 +3,6 @@
 #include "openosc/calibration/interleave_match_wizard.hpp"
 #endif
 #include "openosc/application/disk_check.hpp"
-#include "openosc/companion/supply_gate.hpp"
 #include "openosc/application/firmware_upload.hpp"
 #include "openosc/application/generator_startup.hpp"
 #include "openosc/application/meter_restore.hpp"
@@ -167,7 +166,6 @@ private:
     bool quickWifi(uint32_t keys, uint32_t now);
     bool quickWifi_ = false;
     unsigned quickWifiRevision_ = 0;
-    companion::SupplyGate companionSupply_; // The cell too low for the companion (fork #22).
 #endif
     ui::CalibrationDraft calibrationDraft_;
     char gainQuestion_[64]{}; // The gain confirmation's title (Confirmation keeps a pointer).

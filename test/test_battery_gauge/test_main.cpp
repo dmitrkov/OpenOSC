@@ -360,6 +360,63 @@ void test_window_millivolts_raw_and_untrimmed() {
     TEST_ASSERT_EQUAL_UINT16(3380, gauge.windowMillivolts());
     TEST_ASSERT_GREATER_THAN_UINT16(3380, gauge.state().millivolts);
 }
+// The companion's verdict (fork #22): LowWindows windows under CompanionMv, before the low verdict.
+void test_companion_low_after_its_windows() {
+    auto gauge = onBattery();
+    feed(gauge, 3600, 2);
+    feed(gauge, BatteryGauge::CompanionMv - 50, BatteryGauge::LowWindows - 1);
+    TEST_ASSERT_FALSE(gauge.state().companionLow);
+    feed(gauge, BatteryGauge::CompanionMv - 50, 1);
+    TEST_ASSERT_TRUE(gauge.state().companionLow);
+    TEST_ASSERT_FALSE(gauge.state().low);
+}
+// A start-up sag of one window never makes it, and the cell above CompanionMv after it keeps the companion.
+void test_companion_start_sag_ignored() {
+    auto gauge = onBattery();
+    feed(gauge, BatteryGauge::CompanionMv - 200, 1);
+    feed(gauge, BatteryGauge::CompanionMv + 20, 10);
+    TEST_ASSERT_FALSE(gauge.state().companionLow);
+}
+// It ends after LowWindows windows at CompanionMv + CompanionHysteresisMv or more.
+void test_companion_clears_past_its_hysteresis() {
+    auto gauge = onBattery();
+    feed(gauge, BatteryGauge::CompanionMv - 50, BatteryGauge::LowWindows);
+    feed(gauge, BatteryGauge::CompanionMv + BatteryGauge::CompanionHysteresisMv - 10, 10);
+    TEST_ASSERT_TRUE(gauge.state().companionLow);
+    feed(gauge, BatteryGauge::CompanionMv + BatteryGauge::CompanionHysteresisMv, BatteryGauge::LowWindows - 1);
+    TEST_ASSERT_TRUE(gauge.state().companionLow);
+    feed(gauge, BatteryGauge::CompanionMv + BatteryGauge::CompanionHysteresisMv, 1);
+    TEST_ASSERT_FALSE(gauge.state().companionLow);
+}
+// On the factory scale, as the low verdict: no display trim moves it.
+void test_companion_ignores_trim() {
+    const int offsets[] = {-BatteryGauge::TrimOffsetMv, BatteryGauge::TrimOffsetMv};
+    for (int offset : offsets) {
+        auto gauge = onBattery();
+        gauge.trim(0, offset);
+        feed(gauge, BatteryGauge::CompanionMv - 50, BatteryGauge::LowWindows);
+        TEST_ASSERT_TRUE(gauge.state().companionLow);
+        feed(gauge, BatteryGauge::CompanionMv + BatteryGauge::CompanionHysteresisMv + 50, BatteryGauge::LowWindows);
+        TEST_ASSERT_FALSE(gauge.state().companionLow);
+    }
+}
+// Charging ends it at once, and a flat cell on precharge never makes it.
+void test_charging_clears_companion() {
+    auto gauge = onBattery();
+    feed(gauge, BatteryGauge::CompanionMv - 50, BatteryGauge::LowWindows);
+    TEST_ASSERT_TRUE(gauge.state().companionLow);
+    pins(gauge, true, false);
+    TEST_ASSERT_FALSE(gauge.state().companionLow);
+    feed(gauge, 3200, 10);
+    TEST_ASSERT_FALSE(gauge.state().companionLow);
+}
+// PC9 high with no cell on PC4 (USB only): no verdict.
+void test_no_cell_never_companion_low() {
+    BatteryGauge gauge;
+    pins(gauge, true, true);
+    feed(gauge, BatteryGauge::NoCellMv - 200, 4 * BatteryGauge::LowWindows);
+    TEST_ASSERT_FALSE(gauge.state().companionLow);
+}
 
 int main() {
     UNITY_BEGIN();
@@ -390,5 +447,11 @@ int main() {
     RUN_TEST(test_no_cell_window_breaks_critical_run);
     RUN_TEST(test_warning_again_after_recovery);
     RUN_TEST(test_window_millivolts_raw_and_untrimmed);
+    RUN_TEST(test_companion_low_after_its_windows);
+    RUN_TEST(test_companion_start_sag_ignored);
+    RUN_TEST(test_companion_clears_past_its_hysteresis);
+    RUN_TEST(test_companion_ignores_trim);
+    RUN_TEST(test_charging_clears_companion);
+    RUN_TEST(test_no_cell_never_companion_low);
     return UNITY_END();
 }

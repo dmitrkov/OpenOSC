@@ -10,6 +10,7 @@ struct BatteryState {
     uint8_t percent=0;
     bool measured=false;
     bool critical=false; // Under BatteryGauge::CriticalMv: LowBatteryPolicy powers off without a countdown.
+    bool companionLow=false; // Under BatteryGauge::CompanionMv: too low for the wireless companion (fork #22).
 };
 
 // PC4 through the factory's divider scale: an estimate, not a calibrated reading. Levels are for a
@@ -22,6 +23,8 @@ struct BatteryState {
 //   window, or the filter still settling from it, never makes the battery low.
 // - the critical verdict (fork #21) takes CriticalWindows consecutive raw windows under CriticalMv; it is also
 //   low, ends with the low verdict, and LowBatteryPolicy then powers off at once.
+// - the companion verdict (fork #22) follows the low verdict's rules at CompanionMv and CompanionHysteresisMv:
+//   the cell too low for the wireless companion.
 // The instrument's display trim (Settings > Device > Power, GitHub #107) corrects the filtered value
 // for bars, volts and percent: shown = factory * (1000 + gain) / 1000 + offset. Set it against an
 // external meter to account for the PC4 divider and power path. The low verdict stays on the factory
@@ -40,6 +43,9 @@ public:
     // Provisional (fork #21): replace with the level measured on the instrument where it browns out under load.
     static constexpr uint16_t CriticalMv = 3300;
     static constexpr uint8_t CriticalWindows = 2; // 4 s: a critical verdict, also low, before LowWindows.
+    // Provisional (fork #22): replace with the level measured on the instrument where the companion (its 5V pin
+    // through the module's 3.3 V LDO) browns out under Wi-Fi transmission.
+    static constexpr uint16_t CompanionMv = 3500, CompanionHysteresisMv = 100;
     static constexpr int TrimGainPermille = 100, TrimOffsetMv = 250; // The trim's bounds: +-10.0 %, +-250 mV.
     static constexpr bool trimValid(int gainPermille, int offsetMv) {
         return gainPermille >= -TrimGainPermille && gainPermille <= TrimGainPermille &&
@@ -64,9 +70,9 @@ public:
         else if (stable_<11) ++stable_;
         if (stable_==11) {
             known_=true;
-            if (state_.external!=external) { sum_=0; averaged_=0; lowRun_=clearRun_=criticalRun_=0; } // A new power path: a fresh verdict.
+            if (state_.external!=external) { sum_=0; averaged_=0; restartRuns(); } // A new power path: a fresh verdict.
             // A plug-in ends a countdown at once; with PC9 stuck high it shows only as charging.
-            if (external && (!state_.external || !chargeStatusHigh)) { unqualify(); state_.low=state_.critical=false; }
+            if (external && (!state_.external || !chargeStatusHigh)) { unqualify(); state_.low=state_.critical=state_.companionLow=false; }
             state_.external=external; state_.full=external && chargeStatusHigh;
             if (!state_.measured) unqualify();
         }
@@ -81,7 +87,7 @@ public:
         if (!state_.measured) unqualify();
         if (state_.external && !state_.full) unqualify(); // Charging: a flat cell on precharge reads under LowMv for minutes.
         else if (!state_.external || mv>=NoCellMv) qualify(mv);
-        else { lowRun_=clearRun_=criticalRun_=0; } // No cell on PC4: no verdict, and the runs around it are not consecutive.
+        else restartRuns(); // No cell on PC4: no verdict, and the runs around it are not consecutive.
         show(uint16_t((filtered_+8)/16), !state_.valid || !state_.measured);
     }
     static uint8_t percent(uint32_t millivolts) {
@@ -105,16 +111,26 @@ private:
         for (auto threshold:BarMv) if (mv>=threshold) ++bars;
         return bars;
     }
-    void qualify(int32_t raw) { // The raw window's verdict, independent of the filter.
-        lowRun_=raw<LowMv ? uint8_t(lowRun_<LowWindows ? lowRun_+1 : LowWindows) : 0;
-        clearRun_=raw>=LowMv+HysteresisMv ? uint8_t(clearRun_<LowWindows ? clearRun_+1 : LowWindows) : 0;
+    // `windows` consecutive raw windows under `level` make the verdict, as many at `clearAt` or more end it.
+    struct Verdict {
+        uint8_t under=0,over=0;
+        bool on=false;
+        void step(int32_t raw,int32_t level,int32_t clearAt,uint8_t windows) {
+            under=raw<level ? uint8_t(under<windows ? under+1 : windows) : 0;
+            over=raw>=clearAt ? uint8_t(over<windows ? over+1 : windows) : 0;
+            if (under>=windows) on=true;
+            else if (over>=windows) on=false;
+        }
+    };
+    void qualify(int32_t raw) { // The raw window's verdicts, independent of the filter.
+        low_.step(raw,LowMv,LowMv+HysteresisMv,LowWindows);
+        companion_.step(raw,CompanionMv,CompanionMv+CompanionHysteresisMv,LowWindows);
         criticalRun_=raw<CriticalMv ? uint8_t(criticalRun_<CriticalWindows ? criticalRun_+1 : CriticalWindows) : 0;
-        if (lowRun_>=LowWindows || criticalRun_>=CriticalWindows) low_=true;
-        else if (clearRun_>=LowWindows) low_=false;
-        if (criticalRun_>=CriticalWindows) critical_=true;
-        else if (!low_) critical_=false; // A critical verdict ends with the low one.
+        if (criticalRun_>=CriticalWindows) low_.on=critical_=true;
+        else if (!low_.on) critical_=false; // A critical verdict ends with the low one.
     }
-    void unqualify() { lowRun_=clearRun_=criticalRun_=0; low_=critical_=false; }
+    void restartRuns() { low_.under=low_.over=companion_.under=companion_.over=criticalRun_=0; }
+    void unqualify() { restartRuns(); low_.on=companion_.on=critical_=false; }
     uint16_t corrected(uint16_t factory) const {
         const int32_t mv = (int32_t(factory) * (1000 + gain_) + 500) / 1000 + offset_;
         return uint16_t(mv < 0 ? 0 : mv);
@@ -134,8 +150,9 @@ private:
             const bool fullChanged = (mv >= FullMv) != (state_.millivolts >= FullMv) || (mv >= TopMv) != (state_.millivolts >= TopMv);
             if (fullChanged || mv>=state_.millivolts+ShownStepMv || mv+ShownStepMv<=state_.millivolts) state_.millivolts=mv;
         }
-        state_.low=low_;
+        state_.low=low_.on;
         state_.critical=critical_;
+        state_.companionLow=companion_.on;
         state_.percent=percent(state_.millivolts);
         if (state_.external && !state_.full && state_.percent==100) state_.percent=99; // Charging until PC11 says full.
         state_.valid=state_.measured=true;
@@ -147,8 +164,9 @@ private:
     uint16_t window_=0;
     uint32_t sum_=0;
     int32_t filtered_=0;
-    uint8_t lowRun_=0,clearRun_=0,criticalRun_=0;
-    bool low_=false,critical_=false,known_=false;
+    Verdict low_,companion_;
+    uint8_t criticalRun_=0;
+    bool critical_=false,known_=false;
 };
 
 // A low cell: the warning at once, the power-off CountdownMs later; a critical cell: the power-off at once.
