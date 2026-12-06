@@ -509,6 +509,7 @@
         "storage_fat_mounted": "FAT: montado",
         "storage_mount_failed": "Error al montar FAT ({code})",
         "storage_nor_unavailable": "NOR externa no disponible",
+        "about_recovery_unknown": "Versión de Recovery desconocida (anterior)",
         "storage_layout_failed": "Error al preparar carpetas ({code})",
         "storage_not_protected": "Sin protección: FORMAT en Recovery",
         "storage_wear": "Desgaste: {count} ({percent} %) @{block}",

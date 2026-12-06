@@ -9,6 +9,7 @@
 #include "openosc/application/meter_function_popup.hpp"
 #include "openosc/application/state.hpp"
 #include "openosc/application/preferences_result.hpp"
+#include "openosc/update/recovery_info.hpp"
 #include "openosc/input/gestures.hpp"
 #include "openosc/input/scope_scale_repeat.hpp"
 #include "openosc/instrument/data_access.hpp"
@@ -650,6 +651,7 @@ private:
     unsigned imageProgress_=0;
     ui::SettingsMenu settingsMenu_;
     DeviceInfo settingsInfo_;
+    char recoveryVersion_[RecoveryInfo::VersionBytes]{}; // settingsInfo_.recovery's text (fork #39).
     PendingSaves saves_; // Theme/plot and settings files to write once, at shutdown.
     BootGuard *guard_ = nullptr;                // Without it (tests) the 360 MHz profile is refused.
     BootGuard::Start bootStart_{0, false, TextId::Count};

@@ -8,6 +8,7 @@
 #include "openosc/instrument/mode.hpp"
 #include "openosc/data/memory.hpp"
 #include "openosc/storage/nor_wear.hpp"
+#include "openosc/update/recovery_info.hpp"
 #include "openosc/decode/settings.hpp"
 #include "openosc/data/performance.hpp"
 #include "openosc/platform/idle_policy.hpp"
@@ -210,6 +211,8 @@ public:
     virtual int recoveryInstall(const char * /*name*/) { return -241; }
     // The Recovery in flash acts on an install request (SYST:RECovery:INSTall?).
     virtual bool recoveryInstalls() const { return false; }
+    // Its version (SYST:RECovery:VERSion?, fork #39); false: it carries none (an older Recovery).
+    virtual bool recoveryVersion(char (&/*version*/)[RecoveryInfo::VersionBytes]) const { return false; }
     // MMEMory:UPLoad (a USB session only): a firmware image written into /openosc/UPDATE in chunks (the
     // session that began it owns it; endSession() cancels it). uploadData: offset 0 starts <name>, any other
     // continues it where it ended; uploadEnd checks and publishes it and gives its size and CRC-32 (zlib's).

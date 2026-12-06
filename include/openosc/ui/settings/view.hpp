@@ -16,6 +16,7 @@ struct DeviceInfo {
     bool unprotected = false; // Mounted without the NOR journal: a cut can tear a block (fork #25).
     bool wearKnown = false;   // The NOR's erase counts (fork #27), on the protected volume.
     NorWear::Summary wear{};
+    const char *recovery = nullptr; // The Recovery in flash's version (fork #39); nullptr: it carries none.
 };
 namespace ui {
 class SettingsView {

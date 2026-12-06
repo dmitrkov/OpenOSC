@@ -6,12 +6,20 @@
 #include "openosc/platform/reset_record.hpp"
 #include "openosc/recovery/controller.hpp"
 #include "openosc/update/crc32.hpp"
+#include "openosc/update/recovery_info.hpp"
 
 // This Recovery acts on the application's install request (RecoveryRequest::installSupported looks for it).
 extern "C" __attribute__((section(".bootstrap.install_request"), used))
 const uint32_t openosc_recovery_install_marker[4] = {
     openosc::RecoveryRequest::InstallMarker[0], openosc::RecoveryRequest::InstallMarker[1],
     openosc::RecoveryRequest::InstallMarker[2], openosc::RecoveryRequest::InstallMarker[3]};
+// This Recovery's version, for the application's About page and SYST:REC:VERS? (fork #39).
+static_assert(sizeof OPENOSC_VERSION <= openosc::RecoveryInfo::VersionBytes, "the version fills its record");
+extern "C" __attribute__((section(".bootstrap.version"), used))
+const openosc::RecoveryInfo::Record openosc_recovery_version = {
+    {openosc::RecoveryInfo::Marker[0], openosc::RecoveryInfo::Marker[1], openosc::RecoveryInfo::Marker[2],
+     openosc::RecoveryInfo::Marker[3]},
+    OPENOSC_VERSION};
 
 int main() {
     using namespace openosc;

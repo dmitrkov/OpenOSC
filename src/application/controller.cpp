@@ -19,6 +19,7 @@
 #include "openosc/ui/render_idle.hpp"
 #include "openosc/ui/scope/column_cache.hpp"
 #include "openosc/platform/power.hpp"
+#include "openosc/platform/recovery_request.hpp"
 #include "openosc/platform/clocks.hpp"
 #include "openosc/application/scpi_backend.hpp"
 #include "openosc/application/power_hold.hpp"
@@ -548,6 +549,7 @@ void ApplicationController::queuePlotSave(uint32_t now) {
 }
 void ApplicationController::showSettings() {
     if (settingsMenu_.information()) {
+        settingsInfo_.recovery = RecoveryRequest::recoveryVersion(recoveryVersion_) ? recoveryVersion_ : nullptr;
         view_.information(settingsMenu_, settingsInfo_);
         return;
     }

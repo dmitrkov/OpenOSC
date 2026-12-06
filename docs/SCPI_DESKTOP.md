@@ -400,6 +400,10 @@ file is missing and `-230` if it is not a valid image for this model. If the ins
 Recovery shows the reason and keeps the previously installed firmware unless the failure happened
 after erasing it. `SYST:REC` still opens the Recovery menu.
 
+`SYST:REC:VERS?` returns the version of the installed Recovery in quotes, for example
+`"0.23.18-dk.3"`. A Recovery built before this query existed does not record its version, so the reply
+is `""`. Firmware without the query answers `NAN`.
+
 ## Serial decoder results
 
 Select **UART (TTL)**, **RS-232**, **RS-485** or **DMX512** on the instrument under

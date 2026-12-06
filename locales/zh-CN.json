@@ -256,6 +256,7 @@
         "storage_fat_mounted": "FAT：已挂载",
         "storage_mount_failed": "FAT 挂载失败（{code}）",
         "storage_nor_unavailable": "外部 NOR 不可用",
+        "about_recovery_unknown": "Recovery：未知（旧）",
         "storage_layout_failed": "无法准备目录（{code}）",
         "storage_not_protected": "未受保护：在 Recovery 中 FORMAT",
         "storage_wear": "损耗：{count}（{percent}%）@{block}",

@@ -95,6 +95,7 @@ public:
     bool recovery() override;
     int recoveryInstall(const char *name) override;
     bool recoveryInstalls() const override;
+    bool recoveryVersion(char (&version)[RecoveryInfo::VersionBytes]) const override;
     int uploadData(const char *name, uint32_t offset, const uint8_t *data, size_t size) override;
     int uploadEnd(uint32_t &bytes, uint32_t &crc) override;
     uint32_t coreMhz() const override;

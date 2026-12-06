@@ -801,6 +801,7 @@
     "header_scope_keys": "AUTO und F2/F4 halten auf dem Scope-Bildschirm",
     "storage_nor": "Externer NOR-Speicher: {size} MiB",
     "storage_nor_unavailable": "Externer NOR-Speicher nicht verfügbar",
+    "about_recovery_unknown": "Recovery-Version unbekannt (älter)",
     "storage_fat_mounted": "FAT: Eingebunden",
     "storage_mount_failed": "FAT-Einbindung fehlgeschlagen ({code})",
     "storage_layout_failed": "Ordner können nicht vorbereitet werden ({code})",
