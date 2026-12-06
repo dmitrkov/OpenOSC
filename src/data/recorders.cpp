@@ -16,7 +16,7 @@ bool ScopeRecorder::begin(scope::FrameLease &&lease, Format format, scope::Acqui
         return false;
     required_ = 0;
     format_ = format;
-    fill_ = carry_ = 0;
+    rows_.begin(0);
     if (raw(format) && !stream_.begin(lease.view())) {
         status_ = DataStatus::InvalidArgument;
         return false;
@@ -91,13 +91,12 @@ bool ScopeRecorder::beginGzip(scope::FrameLease &&lease, scope::AcquisitionArena
 // The header (in buffer_) starts the first sector: the rows fill it up (csvSector).
 bool ScopeRecorder::writeCsvHeader(size_t bytes, const char *columns) {
     const size_t length = std::strlen(columns);
-    carry_ = 0;
     if (bytes + length <= sizeof buffer_) {
         std::memcpy(buffer_ + bytes, columns, length);
-        fill_ = bytes + length;
+        rows_.begin(bytes + length);
         return true;
     }
-    fill_ = 0;
+    rows_.begin(0);
     if (file_.write(buffer_, bytes) && file_.write(columns, length)) return true;
     status_ = file_.status();
     if (status_ == DataStatus::NoSpace) file_.discard();
@@ -137,25 +136,13 @@ size_t ScopeRecorder::csvRows(uint8_t *out, size_t capacity) {
 // Every write but the last is then 4096 B at a sector start: FatFs writes it directly and leaves the
 // FAT entry for its commit (fork #26), where pieces of whole rows rewrote the first FAT sector per cluster.
 bool ScopeRecorder::csvSector(size_t &bytes) {
-    bytes = fill_;
-    fill_ = 0;
-    if (carry_) {
-        std::memcpy(buffer_ + bytes, row_ + carryAt_, carry_);
-        bytes += carry_;
-        carry_ = 0;
-    }
     const auto &frame = lease_.view();
-    while (bytes < sizeof buffer_ && offset_ < frame.metadata().samples) {
-        const size_t length = Csv::scope(frame, offset_, row_, sizeof row_);
-        if (!length) return false;
-        ++offset_;
-        const size_t fit = length < sizeof buffer_ - bytes ? length : sizeof buffer_ - bytes;
-        std::memcpy(buffer_ + bytes, row_, fit);
-        bytes += fit;
-        carryAt_ = fit;
-        carry_ = length - fit;
-    }
-    return bytes != 0;
+    return rows_.fill(buffer_, sizeof buffer_, bytes, [&] { return offset_ < frame.metadata().samples; },
+                      [&](char *row, size_t size) {
+                          const size_t length = Csv::scope(frame, offset_, row, size);
+                          offset_ += length != 0;
+                          return length;
+                      });
 }
 size_t ScopeRecorder::rawBytes(uint8_t *out, size_t capacity) {
     const size_t bytes = stream_.read(offset_, out, capacity);
@@ -216,7 +203,7 @@ void ScopeRecorder::service() {
         finishing_ = offset_ == stream_.size();
     } else {
         if (!csvSector(bytes)) bytes = 0; // None: a row that cannot be written.
-        finishing_ = offset_ == lease_.view().metadata().samples && !carry_;
+        finishing_ = offset_ == lease_.view().metadata().samples && !rows_.carrying();
     }
     if (!bytes) {
         status_ = DataStatus::InvalidArgument;
@@ -236,7 +223,7 @@ void ScopeRecorder::cancel(bool keep) {
     lease_.release();
     busy_ = finishing_ = measuring_ = false;
     pending_ = consumed_ = out_ = 0;
-    fill_ = carry_ = 0;
+    rows_.begin(0);
     if (status_ == DataStatus::Busy)
         status_ = DataStatus::NoData;
 }

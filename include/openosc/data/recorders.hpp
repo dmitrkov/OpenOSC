@@ -3,6 +3,7 @@
 #include "openosc/data/fat_file.hpp"
 #include "openosc/data/gzip_stream.hpp"
 #include "openosc/data/raw_capture.hpp"
+#include "openosc/data/sector_rows.hpp"
 #include "openosc/data/session_log.hpp"
 #include "openosc/measurement/dmm/result.hpp"
 
@@ -35,7 +36,7 @@ private:
     bool beginGzip(scope::FrameLease &&lease, scope::AcquisitionArena *arena);
     static constexpr size_t RowBytes = 180; // Room for any CSV row (Csv::scope).
     size_t csvRows(uint8_t *out, size_t capacity); // Rows from offset_ while RowBytes are left.
-    bool csvSector(size_t &bytes); // buffer_ up to a whole sector: false for a row that cannot be written.
+    bool csvSector(size_t &bytes); // buffer_ up to a whole sector (rows_): false for a row that cannot be written.
     size_t rawBytes(uint8_t *out, size_t capacity);
     void serviceGzip();
     bool flushGzip(); // buffer_'s compressed bytes to the file.
@@ -51,10 +52,7 @@ private:
     bool busy_ = false, finishing_ = false, measuring_ = false;
     DataStatus status_ = DataStatus::NoData;
     uint8_t buffer_[4096]{};
-    // CSV in whole sectors (NOR wear, fork #26): fill_ bytes at buffer_'s start (the header) before the
-    // rows; a row split at the sector's end keeps its rest, carry_ bytes from carryAt_, in row_.
-    char row_[RowBytes]{};
-    size_t fill_ = 0, carryAt_ = 0, carry_ = 0;
+    SectorRows<RowBytes> rows_; // CSV in whole sectors (NOR wear, fork #26), the header first.
 };
 class DmmCsvLogger {
 public:
