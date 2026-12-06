@@ -15,7 +15,7 @@ void RecoveryScreens::frame(const char* title, const char* footer) {
     screen_.text(8, 226, footer, Display::Cyan);
 }
 void RecoveryScreens::menu(unsigned selected, uint32_t jedec, uint32_t bytes, const char* status, bool updateFolderError) {
-    frame("OPENOSC RECOVERY", "UP/DOWN  MENU=OK  F4=BACK");
+    frame("OPENOSC RECOVERY " OPENOSC_VERSION, "UP/DOWN  MENU=OK  F4=BACK"); // Its own version (fork #39).
     for (unsigned i = 0; i < RecoveryItemCount; ++i) {
         if (i == selected) screen_.rectangle(8, 32 + i * 18, 304, 16, Display::Selected);
         screen_.text(16, 36 + i * 18, RecoveryItems[i]);

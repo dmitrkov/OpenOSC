@@ -52,14 +52,14 @@ void RecoveryRequest::post(const char *install) {
     // the retained request before our loader gets to inspect it.
     Handoff::jump(layout::LoaderBase);
 }
+namespace {
+const volatile uint32_t *loaderWords() { return reinterpret_cast<const volatile uint32_t*>(layout::LoaderBase); }
+constexpr uint32_t LoaderWords = layout::LoaderBytes / sizeof(uint32_t);
+}
 bool RecoveryRequest::installSupported() {
-    const auto *words = reinterpret_cast<const volatile uint32_t*>(layout::LoaderBase);
-    constexpr uint32_t Count = layout::LoaderBytes / sizeof(uint32_t), Marker = sizeof InstallMarker / sizeof *InstallMarker;
-    for (uint32_t i = 0; i + Marker <= Count; ++i) {
-        uint32_t matched = 0;
-        while (matched < Marker && words[i + matched] == InstallMarker[matched]) ++matched;
-        if (matched == Marker) return true;
-    }
-    return false;
+    return RecoveryInfo::find(loaderWords(), LoaderWords, InstallMarker) < LoaderWords;
+}
+bool RecoveryRequest::recoveryVersion(char (&version)[RecoveryInfo::VersionBytes]) {
+    return RecoveryInfo::version(loaderWords(), LoaderWords, version);
 }
 }

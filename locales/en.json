@@ -338,6 +338,10 @@
         "header_scope_keys": "AUTO and F2/F4 holds on the Scope screen",
         "storage_nor": "External NOR: {size} MiB",
         "storage_nor_unavailable": "External NOR unavailable",
+        "about_recovery_unknown": {
+            "full": "Recovery version unknown (older)",
+            "note": "About page: an older Recovery in flash that does not record its version"
+        },
         "storage_fat_mounted": "FAT: Mounted",
         "storage_mount_failed": "FAT mount failed ({code})",
         "storage_layout_failed": "Cannot prepare folders ({code})",

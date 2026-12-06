@@ -47,6 +47,8 @@ for folder in ("vendor/hal/Src", "vendor/usb/Core/Src", "vendor/usb/Class/MSC/Sr
     env.BuildSources(env.subst("$BUILD_DIR/") + folder, str(root / folder))
 env.BuildSources(env.subst("$BUILD_DIR/vendor/fatfs"), str(root / "vendor/fatfs"),
                  src_filter=["+<ff.c>", "+<ffunicode.c>"])
+version = (root / "VERSION").read_text().strip()
+env.Append(CPPDEFINES=[("OPENOSC_VERSION", '\\"' + version + '\\"')]) # Recovery carries it too (fork #39).
 
 if image_kind == "application":
     import cmsis_dsp  # noqa: E402
@@ -83,8 +85,6 @@ if image_kind == "application":
     env.BoardConfig().update("upload.maximum_size", board.max_payload)
     env.Append(LINKFLAGS=[f"-Wl,--defsym=__openosc_flash_end=0x{board.flash_end:08X}"])
     env.Append(LIBS=["m"])
-    version = (root / "VERSION").read_text().strip()
-    env.Append(CPPDEFINES=[("OPENOSC_VERSION", '\\"' + version + '\\"')])
 
     def package_application(source, target, env):
         import importlib.util
@@ -106,10 +106,15 @@ if image_kind == "application":
     env.AddPostAction("$BUILD_DIR/${PROGNAME}.bin", package_application)
 elif image_kind == "recovery":
     import bin_to_ztk  # noqa: E402
+    import recovery_version  # noqa: E402
 
     def package_recovery(source, target, env):
         image = Path(str(target[0]))
         vector_table.check(image.with_suffix(".elf"), image)
+        try:
+            recovery_version.check(image.read_bytes(), version) # What the application will show (fork #39).
+        except ValueError as error:
+            sys.exit(f"{image.name}: {error}")
         model = bin_to_ztk.MODELS[str(board.model)]
         output = image.with_name(model.filename)
         container = bin_to_ztk.ZtkContainer.pack(image.read_bytes(), model)

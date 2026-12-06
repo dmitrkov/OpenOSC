@@ -13,6 +13,9 @@ void SettingsView::information(const SettingsMenu &menu, const DeviceInfo &info)
         text("OpenOSC " OPENOSC_VERSION, 12, 54, 280, 14);
         text(board::Current::AboutText, 12, 82, 280, 14);
         text("LVGL 9.6.0", 12, 110);
+        char recovery[48];
+        if (info.recovery) std::snprintf(recovery, sizeof recovery, "Recovery %s", info.recovery);
+        text(info.recovery ? recovery : tr(TextId::AboutRecoveryUnknown), 12, 138); // Fork #39.
         return;
     }
     char value[96];

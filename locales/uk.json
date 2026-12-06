@@ -409,6 +409,7 @@
         "storage_fat_mounted": "FAT: підключено",
         "storage_mount_failed": "Помилка монтування FAT ({code})",
         "storage_nor_unavailable": "Зовнішня NOR недоступна",
+        "about_recovery_unknown": "Версія Recovery невідома (старіша)",
         "storage_layout_failed": "Не вдалося підготувати теки ({code})",
         "storage_not_protected": "Без захисту: FORMAT у Recovery",
         "storage_wear": "Знос: {count} ({percent}%) @{block}",

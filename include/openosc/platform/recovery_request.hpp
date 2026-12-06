@@ -1,4 +1,5 @@
 #pragma once
+#include "openosc/update/recovery_info.hpp"
 #include <cstdint>
 
 namespace openosc {
@@ -26,5 +27,7 @@ public:
     [[noreturn]] static void restart(const char *install = nullptr);
     // The Recovery in flash (0x08020000, its 128 KiB) carries InstallMarker: it installs on request.
     static bool installSupported();
+    // Its version (RecoveryInfo, fork #39); false for a Recovery that carries none (older ones).
+    static bool recoveryVersion(char (&version)[RecoveryInfo::VersionBytes]);
 };
 }

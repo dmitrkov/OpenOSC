@@ -297,6 +297,7 @@
         "header_scope_keys": "Appuis longs AUTO et F2/F4 sur écran oscillo",
         "storage_nor": "NOR externe : {size} MiB",
         "storage_nor_unavailable": "NOR externe indisponible",
+        "about_recovery_unknown": "Version de Recovery inconnue (ancienne)",
         "storage_fat_mounted": "FAT : monté",
         "storage_mount_failed": "Échec montage FAT ({code})",
         "storage_layout_failed": "Création dossiers impossible ({code})",

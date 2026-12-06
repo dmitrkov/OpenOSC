@@ -218,6 +218,10 @@ bool Engine::common(const Command &c) {
     } else if (match("SYSTem:RECovery")) {
         if (c.query || *c.argument) error(-108,c.query);
         else if (!backend_.recovery()) error(-221);
+    } else if (match("SYSTem:RECovery:VERSion")) { // Read-only (fork #39): "" for a Recovery without one.
+        char version[RecoveryInfo::VersionBytes];
+        if (!c.query || *c.argument) error(-108,c.query);
+        else reply("\"%s\"", backend_.recoveryVersion(version) ? version : "");
     } else if (match("SYSTem:RECovery:INSTall")) {
         if (c.query) { // Read-only: may this session install, and does the Recovery in flash install on request.
             reply("%u,%u", unsigned(usbSession()), unsigned(backend_.recoveryInstalls()));
