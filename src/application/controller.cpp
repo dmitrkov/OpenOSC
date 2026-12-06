@@ -431,7 +431,10 @@ void ApplicationController::onKeys(const KeyEvents& events, uint32_t now) {
                   events.repeat & ~events.shortPress);
     }
 }
-void ApplicationController::changed(uint32_t) { saves_.settingsChanged(); }
+void ApplicationController::changed(uint32_t now) {
+    saves_.settingsChanged();
+    saveTiming_.changed(now);
+}
 // The guarded profile confirmed after its stable time (BootConfirmation); no NOR write while a host is
 // active (STORE-02) or a shutdown or the Recovery handoff runs.
 void ApplicationController::serviceBootGuard(uint32_t now) {
@@ -487,20 +490,21 @@ void ApplicationController::store(uint32_t now) {
     const char *before = saveProblem_;
     const bool opened = state_.settingsOpen && !saveSettingsOpen_, closed = !state_.settingsOpen && saveSettingsOpen_;
     // fork #18: not only at power-off, so a reset or a flat battery keeps the session's changes. When
-    // Settings closes or a minute after changes began, once nobody uses the device (`unused`: its stall,
-    // up to ~0.7 s, goes unseen), no remote session or upload runs and no recording, DMM log or session
-    // or CSV file streams (the stall would cost them a reading). Unchanged bytes are not written.
+    // SaveTiming says (Settings closed, or quiet after the last change: fork #26), once nobody uses the
+    // device (`unused`: its stall, up to ~0.7 s, goes unseen), no remote session or upload runs and no
+    // recording, DMM log or session or CSV file streams (the stall would cost them a reading). Unchanged
+    // bytes are not written.
     const bool waiting = (saves_.settingsPending() || saves_.themePending()) && uiReady_ && !shutdownSequence_.active();
-    if (!waiting) changesSince_ = 0;
-    else if (!changesSince_ || closed) changesSince_ = (closed ? now - 60000 : now) | 1; // Closing makes it due.
+    if (!waiting) saveTiming_.clear();
+    else if (!saveTiming_.waiting()) saveTiming_.changed(now); // Changes that wait from boot or the UI's start.
+    if (closed) saveTiming_.closed();
     if (waiting && unused && fs_.mounted() && !remote_ && !upload_.open() && !data_.scopeRecording() &&
         !data_.meterLogger().active() && !data_.meterSession().active() &&
-        !decodeCsvFile().busy() && !bodeCsvFile().busy() && int32_t(now - changesSince_) >= 60000) {
+        !decodeCsvFile().busy() && !bodeCsvFile().busy() && saveTiming_.due(now)) {
         SettingsStore files(*this);
         const bool theme = saves_.flushTheme(files); // First, as ShutdownSequence: a saved plot can change prefs_.theme.
         const bool settings = saves_.flushSettings(files);
-        // A failed save (a full or unreadable volume): again ten minutes on, not an erase every minute.
-        changesSince_ = theme && settings ? 0 : (now + 540000) | 1;
+        saveTiming_.saved(theme && settings, now);
     }
     saveSettingsOpen_ = state_.settingsOpen;
     if (!pending) { saveProblem_ = saveWarned_ = nullptr; saveCheckedAt_ = now - 60000; saveWarnedAt_ = now - 600000; }

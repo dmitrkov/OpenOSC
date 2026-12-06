@@ -49,6 +49,7 @@
 #include "openosc/platform/shutdown.hpp"
 #include "openosc/application/shutdown_sequence.hpp"
 #include "openosc/application/pending_saves.hpp"
+#include "openosc/application/save_timing.hpp"
 #include "openosc/application/boot_guard.hpp"
 #include "openosc/ui/editors/confirmation.hpp"
 #include "openosc/ui/editors/property_navigator.hpp"
@@ -701,7 +702,7 @@ private:
     uint32_t saveCheckedAt_ = 0U - 60000U, saveWarnedAt_ = 0U - 600000U; // Due at once if changes wait from boot.
     bool saveShownPending_ = false; // The open Settings page's status line, as drawn.
     bool saveSettingsOpen_ = false; // store(): settingsOpen at the last pass (a recheck when Settings opens).
-    uint32_t changesSince_ = 0; // store(): when unsaved settings or theme changes began (0: none).
+    SaveTiming saveTiming_; // store(): when the unsaved settings and theme changes are written.
     void meterHoldWord(char *output, size_t capacity) const; // "" under the manual/DMM HOLD or idle.
     plot::Options heldView_;
     bool heldViewActive_ = false;

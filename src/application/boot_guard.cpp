@@ -1,4 +1,5 @@
 #include "openosc/application/boot_guard.hpp"
+#include "openosc/application/boot_guard_state.hpp"
 #include "openosc/i18n/text.hpp"
 #include "openosc/settings/run_mode.hpp"
 #include "openosc/storage/directories.hpp"
@@ -9,12 +10,11 @@
 
 namespace openosc {
 namespace {
-// The only contents the guard writes; anything else is not a valid guard file (Pending).
-constexpr const char Starting[] = "{\"profile\":2,\"state\":\"starting\"}";
-constexpr const char Confirmed[] = "{\"profile\":2,\"state\":\"ok\"}";
-constexpr const char Stopped[] = "{\"profile\":2,\"state\":\"stopped\"}";
+using boot_guard::Confirmed;
+using boot_guard::equal;
+using boot_guard::Starting;
+using boot_guard::Stopped;
 static_assert(OverclockedRunMode == 2, "The guard file names profile 2");
-bool equal(const char *json, size_t bytes, const char *text) { return bytes == std::strlen(text) && !std::memcmp(json, text, bytes); }
 } // namespace
 
 // Read only (JsonFiles::read): unlike the theme and calibration profiles, nothing is archived.
@@ -47,9 +47,13 @@ bool BootGuard::read(const char *path, const char *previous, State &state) {
 }
 // The older pair in SETTINGS is left as it is: no erase there, and an older build started again finds
 // the state it last wrote.
+// In place when the file is there at the states' length; else (the first time, an older build's file)
+// the atomic writer, after which it is.
 bool BootGuard::write(const char *text) {
+    const size_t bytes = std::strlen(text);
     return fs_.mounted() && storage::ensureDirectory(storage::Layout::Boot) == FR_OK &&
-           JsonFiles::write(storage::Layout::BootGuardFile, text, std::strlen(text));
+           (JsonFiles::overwrite(storage::Layout::BootGuardFile, text, bytes) ||
+            JsonFiles::write(storage::Layout::BootGuardFile, text, bytes));
 }
 bool BootGuard::arm() { return write(Starting); }
 bool BootGuard::confirm() { return write(Confirmed); }

@@ -12,4 +12,13 @@ inline FRESULT writeLinked(FIL& file, const void* data, UINT bytes, UINT& writte
     const FRESULT result = f_write(&file, data, bytes, &written);
     return result == FR_OK && first && written ? f_sync(&file) : result;
 }
+// A new file's clusters in one run before its first byte, for a file of known size (an upload; fonts in
+// ResourceInstaller): each later cluster boundary then only reads the FAT (ff.c create_chain follows the
+// chain), however small the writes (fork #26). f_expand gives the file that size at once: a cut leaves
+// a .TMP of that size, which sweepTemporaries removes. No free run that long (FR_DENIED): the file
+// stays empty and grows as FatFs allocates.
+inline FRESULT preallocate(FIL& file, FSIZE_t bytes) {
+    const FRESULT result = f_expand(&file, bytes, 1);
+    return result == FR_DENIED ? FR_OK : result;
+}
 } // namespace openosc::storage

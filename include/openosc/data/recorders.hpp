@@ -3,6 +3,7 @@
 #include "openosc/data/fat_file.hpp"
 #include "openosc/data/gzip_stream.hpp"
 #include "openosc/data/raw_capture.hpp"
+#include "openosc/data/sector_rows.hpp"
 #include "openosc/data/session_log.hpp"
 #include "openosc/measurement/dmm/result.hpp"
 
@@ -33,7 +34,9 @@ private:
     bool writeCsvHeader(size_t bytes, const char *columns);
     void measureCsv();
     bool beginGzip(scope::FrameLease &&lease, scope::AcquisitionArena *arena);
-    size_t csvRows(uint8_t *out, size_t capacity); // Rows from offset_ while 180 bytes are left.
+    static constexpr size_t RowBytes = 180; // Room for any CSV row (Csv::scope).
+    size_t csvRows(uint8_t *out, size_t capacity); // Rows from offset_ while RowBytes are left.
+    bool csvSector(size_t &bytes); // buffer_ up to a whole sector (rows_): false for a row that cannot be written.
     size_t rawBytes(uint8_t *out, size_t capacity);
     void serviceGzip();
     bool flushGzip(); // buffer_'s compressed bytes to the file.
@@ -49,11 +52,13 @@ private:
     bool busy_ = false, finishing_ = false, measuring_ = false;
     DataStatus status_ = DataStatus::NoData;
     uint8_t buffer_[4096]{};
+    SectorRows<RowBytes> rows_; // CSV in whole sectors (NOR wear, fork #26), the header first.
 };
 class DmmCsvLogger {
 public:
     enum class HeldPolicy { Exclude, IncludeWithFlag };
-    explicit DmmCsvLogger(Filesystem &fs) : file_(fs) {}
+    // Rows far smaller than a sector, maybe beside the session's: whole sectors to FatFs (fork #26).
+    explicit DmmCsvLogger(Filesystem &fs) : file_(fs, true) {}
     bool begin(uint64_t maximumBytes, HeldPolicy policy = HeldPolicy::Exclude);
     bool append(const dmm::Result &result, bool userHold);
     void finish() { finishing_ = active_; }
@@ -81,7 +86,7 @@ class DmmSessionRecorder final : private dmm::SessionLog::Sink {
 public:
     static constexpr const char *Prefix = "SES";
     static constexpr uint32_t SyncMs = 60000; // As DmmCsvLogger: each sync erases the directory and FAT blocks again.
-    explicit DmmSessionRecorder(Filesystem &fs) : file_(fs) {}
+    explicit DmmSessionRecorder(Filesystem &fs) : file_(fs, true) {} // Whole sectors to FatFs, as the log.
     // A session of `settings` measuring what `latest` (of `function`, with the thermocouple type when it is
     // Temperature) measures, from nowUs. False with nothing started: invalid or unfitting settings
     // (InvalidArgument), no reading of a known function (NoData), the volume (the file's status: NoSpace, IoError).

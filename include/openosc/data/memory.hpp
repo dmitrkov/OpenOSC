@@ -12,5 +12,10 @@ class GuiHeap {
 public:
     // False, and `output` untouched, while LVGL is not initialized (headless, failed display).
     static bool read(MemorySnapshot &output);
+    // `bytes` the user interface can spare for a while (a file's sector buffer, fork #26): taken only
+    // when SpareReserveBytes stay free beside it, so a screen opened meanwhile still gets its memory.
+    // nullptr otherwise; give it back with lv_free.
+    static constexpr uint32_t SpareReserveBytes = 16384;
+    static void *spare(uint32_t bytes);
 };
 } // namespace openosc

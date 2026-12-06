@@ -157,6 +157,13 @@ FileStorage::Status FileStorage::beginUpload(uint32_t bytes) {
     if (removed != FR_OK && removed != FR_NO_FILE) return status(removed);
     const auto result = f_open(&file_, stage_, FA_CREATE_NEW | FA_WRITE);
     if (result != FR_OK) return status(result);
+    // Its frames are ~100 B: clusters taken up front, the FAT is not rewritten per cluster (fork #26).
+    const auto allocated = storage::preallocate(file_, bytes);
+    if (allocated != FR_OK) {
+        f_close(&file_);
+        f_unlink(stage_);
+        return status(allocated);
+    }
     staged_ = upload_ = true;
     left_ = bytes;
     return Status::Ok;

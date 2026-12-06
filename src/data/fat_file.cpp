@@ -1,6 +1,5 @@
 #include "openosc/data/fat_file.hpp"
 #include "openosc/storage/directories.hpp"
-#include "openosc/storage/fat_write.hpp"
 #include "openosc/storage/layout.hpp"
 #include "openosc/data/status.hpp"
 #include "openosc/platform/board.hpp"
@@ -12,19 +11,25 @@ namespace openosc {
 FatDataFile::~FatDataFile() { cancel(); }
 void FatDataFile::cancel(bool keep) {
     if (open_ || verifying_) {
+        if (open_ && keep) sector_.flush(file_); // A kept .TMP has every byte written.
         f_close(&file_);
         if (!keep && f_unlink(temporary_) == FR_OK) staged_ = false;
     }
     open_ = verifying_ = false;
+    sector_.release();
 }
 void FatDataFile::discard() {
+    sector_.clear(); // Deleted below: its tail is not written first.
     cancel(true);
     if (staged_ && f_unlink(temporary_) == FR_OK) staged_ = false;
 }
 bool FatDataFile::sync() {
     if (!open_) return false;
-    if (f_sync(&file_) != FR_OK) return fail(DataStatus::IoError);
-    return true;
+    return flushed(sector_.sync(file_));
+}
+bool FatDataFile::flushed(FRESULT result) {
+    if (result == FR_DENIED) return fail(DataStatus::NoSpace);
+    return result == FR_OK || fail(DataStatus::IoError);
 }
 bool FatDataFile::fail(DataStatus status) {
     cancel(true); // An I/O error keeps what was written.
@@ -59,6 +64,7 @@ bool FatDataFile::begin(const char *directory, const char *prefix, const char *e
         if (opened != FR_OK)
             return fail(DataStatus::IoError);
         open_ = staged_ = true;
+        if (sectors_) sector_.take();
         bytes_ = 0;
         crc_ = Crc32{};
         status_ = DataStatus::Ok;
@@ -70,7 +76,8 @@ bool FatDataFile::write(const void *data, size_t bytes) {
     if (!open_ || (!data && bytes) || bytes > UINT_MAX)
         return fail(DataStatus::InvalidArgument);
     UINT count = 0;
-    if (storage::writeLinked(file_, data, bytes, count) != FR_OK)
+    const FRESULT result = sector_.write(file_, data, UINT(bytes), count);
+    if (result != FR_OK)
         return fail(DataStatus::IoError);
     if (count != bytes) // FatFs found no free cluster.
         return fail(DataStatus::NoSpace);
@@ -98,9 +105,15 @@ bool FatDataFile::writeWithinHeadroom(const void *data, size_t bytes) {
 }
 DataStatus FatDataFile::commitStep() {
     if (open_) {
+        const auto tail = sector_.flush(file_);
+        sector_.release(); // Every byte is in the file now.
+        if (tail == FR_DENIED) { // The volume ran full with the last bytes: the .TMP stays.
+            fail(DataStatus::NoSpace);
+            return status_;
+        }
         const auto synced = f_sync(&file_), closed = f_close(&file_);
         open_ = false;
-        if (synced != FR_OK || closed != FR_OK) {
+        if (tail != FR_OK || synced != FR_OK || closed != FR_OK) {
             fail(DataStatus::IoError);
             return status_;
         }
