@@ -1325,6 +1325,7 @@
         "companion_wifi_scpi": "Wi-Fi SCPI",
         "companion_bluetooth": "Bluetooth LE",
         "companion_sleep_idle": "Sleep when idle",
+        "companion_awake_charging": "Stay awake while charging",
         "companion_sync_time": "Sync time",
         "companion_utc": "UTC",
         "companion_network": "Network",

@@ -54,10 +54,20 @@ inline constexpr unsigned SignalLevelsBytes = 3;
 static_assert(NetworkNameOffset + 2 + PasswordBytes + SignalLevelsBytes + ApNameBytes <= Payload);
 inline constexpr uint8_t IdleMinutes[] = {0, 1, 5, 15, 30};
 inline constexpr uint8_t DefaultIdleMinutes = 15;
+// "Stay awake while charging" (fork #14) shares the idle byte with the minutes: the instrument keeps
+// the module awake on external power (UserActivity), the module itself only stores the flag.
+inline constexpr uint8_t IdleAwakeCharging = 0x80;
+inline uint8_t idleMinutes(uint8_t value) { return uint8_t(value & ~IdleAwakeCharging); }
 inline bool idleValid(uint8_t value) {
-    for (auto minutes : IdleMinutes) if (value == minutes) return true;
+    for (auto minutes : IdleMinutes) if (idleMinutes(value) == minutes) return true;
     return false;
 }
+// `current` with new minutes and flag (0 or 1); UINT8_MAX keeps that part.
+inline uint8_t idleWith(uint8_t current, uint8_t minutes, uint8_t awakeCharging) {
+    const uint8_t flag = awakeCharging == UINT8_MAX ? uint8_t(current & IdleAwakeCharging) : awakeCharging ? IdleAwakeCharging : 0;
+    return uint8_t((minutes == UINT8_MAX ? idleMinutes(current) : minutes) | flag);
+}
+inline bool awakeWhileCharging(bool external, uint8_t idle) { return external && (idle & IdleAwakeCharging); }
 
 struct Frame {
     uint8_t sequence = 0;

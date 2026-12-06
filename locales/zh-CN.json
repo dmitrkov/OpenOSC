@@ -1057,6 +1057,7 @@
         "companion_wifi_scpi": "Wi-Fi SCPI",
         "companion_bluetooth": "低功耗蓝牙",
         "companion_sleep_idle": "空闲时休眠",
+        "companion_awake_charging": "充电时不休眠",
         "companion_sync_time": "同步时间",
         "companion_utc": "UTC",
         "companion_network": "网络",

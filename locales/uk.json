@@ -1279,6 +1279,7 @@
         "companion_wifi_scpi": "SCPI через Wi-Fi",
         "companion_bluetooth": "Bluetooth LE",
         "companion_sleep_idle": "Сон у простої",
+        "companion_awake_charging": "Не засинати під час заряджання",
         "companion_sync_time": {
             "full": "Синхронізувати час",
             "short": "Синхр. часу"

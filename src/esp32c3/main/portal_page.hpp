@@ -73,6 +73,9 @@ inline constexpr char SettingsRest[] = R"html(
 <label>Sleep after inactivity
 <select name="idle"><option value="255">Keep current</option><option value="0">Never</option><option value="1">1 min</option><option value="5">5 min</option><option value="15">15 min</option><option value="30">30 min</option></select>
 </label>
+<label>Stay awake while charging
+<select name="charging"><option value="255">Keep current</option><option value="0">Off</option><option value="1">On</option></select>
+</label>
 </div>
 <button>Apply services</button>
 </form>

@@ -1697,6 +1697,7 @@
         },
         "companion_wifi_scpi": "SCPI por Wi-Fi",
         "companion_bluetooth": "Bluetooth LE",
+        "companion_awake_charging": "No dormir al cargar",
         "companion_sleep_idle": {
             "full": "Dormir en reposo",
             "short": "Dormir inactivo"

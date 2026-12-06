@@ -136,7 +136,7 @@ esp_err_t Portal::serve(httpd_req_t *req) {
     char form[384];
     if (!readForm(req, form, sizeof form)) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid form");
     PortalRequest command{};
-    uint32_t a = 0, b = 0, c = 0;
+    uint32_t a = 0, b = 0, c = 0, d = 0;
     bool valid = false;
     if (!std::strcmp(req->uri, "/mode")) {
         command.action = PortalRequest::Action::Mode;
@@ -151,8 +151,9 @@ esp_err_t Portal::serve(httpd_req_t *req) {
         command.action = PortalRequest::Action::Services;
         valid = number(form, "tcp", a, UINT8_MAX) && (a <= 1 || a == UINT8_MAX) &&
                 number(form, "ble", b, UINT8_MAX) && (b <= 1 || b == UINT8_MAX) &&
-                number(form, "idle", c, UINT8_MAX) && (c == UINT8_MAX || idleValid(c));
-        command.tcp = a; command.ble = b; command.idle = c;
+                number(form, "idle", c, UINT8_MAX) && (c == UINT8_MAX || (idleValid(c) && idleMinutes(c) == c)) &&
+                number(form, "charging", d, UINT8_MAX) && (d <= 1 || d == UINT8_MAX);
+        command.tcp = a; command.ble = b; command.idle = c; command.charging = d;
     } else if (!std::strcmp(req->uri, "/tx-power")) {
         command.action = PortalRequest::Action::WifiPower;
         valid = number(form, "power", a, UINT8_MAX) && wifiPowerValid(a);

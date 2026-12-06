@@ -325,6 +325,7 @@
     "companion_wifi_scpi": "WLAN-SCPI",
     "companion_bluetooth": "Bluetooth LE",
     "companion_sleep_idle": "Bei Inaktivität in Standby",
+    "companion_awake_charging": "Beim Laden wach bleiben",
     "companion_sync_time": "Uhrzeit synchronisieren",
     "companion_utc": "UTC",
     "companion_network": "Netzwerk",

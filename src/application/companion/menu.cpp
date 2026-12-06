@@ -48,7 +48,7 @@ class CompanionRows final : public ui::PropertyList {
 public:
     // Password is the on-screen keyboard and Phone the QR page (fork): neither is a list of rows.
     enum class Page { Main, Scan, Password, Phone };
-    enum Row { Power, Phone, WirelessSwd, Wifi, TxPower, WifiSignal, Networks, Tcp, Ble, BleSignal, Idle, Sync, Utc,
+    enum Row { Power, Phone, WirelessSwd, Wifi, TxPower, WifiSignal, Networks, Tcp, Ble, BleSignal, Idle, AwakeCharging, Sync, Utc,
                Network, Address, ApPassword, Pin, Development, MainCount };
 
     const char *title() const override {
@@ -79,7 +79,7 @@ public:
         case Wifi: case Idle: return PropertyKind::Choice;
         case TxPower: return link().status().wifiPower ? PropertyKind::Choice : PropertyKind::Info;
         case Development: return link().status().developmentAvailable ? PropertyKind::Toggle : PropertyKind::Info;
-        case Tcp: case Ble: return PropertyKind::Toggle;
+        case Tcp: case Ble: case AwakeCharging: return PropertyKind::Toggle;
         case WirelessSwd: case Networks: case Sync: return PropertyKind::Action;
         default: return PropertyKind::Info;
         }
@@ -88,7 +88,7 @@ public:
         using T = TextId;
         static constexpr T names[] = {T::CompanionPower, T::ForkConnectPhone, T::CompanionWirelessSwd, T::CompanionWifiMode, T::CompanionTxPower,
             T::CompanionWifiSignal, T::CompanionFindNetworks, T::CompanionWifiScpi, T::CompanionBluetooth,
-            T::CompanionBleSignal, T::CompanionSleepIdle, T::CompanionSyncTime,
+            T::CompanionBleSignal, T::CompanionSleepIdle, T::CompanionAwakeCharging, T::CompanionSyncTime,
             T::CompanionUtc, T::CompanionNetwork, T::CompanionAddress, T::CompanionApPassword, T::CompanionBlePin, T::CompanionDevelopment};
         if (page == Page::Main) {
             if (row >= count()) return T::Count;
@@ -152,7 +152,8 @@ public:
         const auto item = mainRow(row);
         if (item == TxPower) return link().status().wifiPower ? companion::WifiPowerCount : 0;
         if (item == Development) return link().status().developmentAvailable ? 2 : 0;
-        return item == Wifi ? std::size(WifiModes) : item == Idle ? std::size(companion::IdleMinutes) : item == Tcp || item == Ble ? 2 : 0;
+        return item == Wifi ? std::size(WifiModes) : item == Idle ? std::size(companion::IdleMinutes)
+            : item == Tcp || item == Ble || item == AwakeCharging ? 2 : 0;
     }
     unsigned option(unsigned row) const override {
         const auto &status = link().status();
@@ -162,7 +163,8 @@ public:
         if (item == Ble) return bool(status.flags & Flag::Ble);
         if (item == Tcp) return bool(status.flags & Flag::Tcp);
         if (item == Development) return status.developmentEnabled;
-        if (item == Idle) for (unsigned i = 0; i < options(row); ++i) if (companion::IdleMinutes[i] == status.idle) return i;
+        if (item == AwakeCharging) return bool(status.idle & companion::IdleAwakeCharging);
+        if (item == Idle) for (unsigned i = 0; i < options(row); ++i) if (companion::IdleMinutes[i] == companion::idleMinutes(status.idle)) return i;
         return 0;
     }
     void optionName(unsigned row, unsigned index, char *out, size_t size) const override {
@@ -180,7 +182,8 @@ public:
         if (index >= options(row)) return false;
         switch (mainRow(row)) {
         case Wifi: return link().set(Command::Mode, uint8_t(WifiModes[index]));
-        case Idle: return link().set(Command::Idle, companion::IdleMinutes[index]);
+        case Idle: return link().set(Command::Idle, companion::idleWith(link().status().idle, companion::IdleMinutes[index], UINT8_MAX));
+        case AwakeCharging: return link().set(Command::Idle, companion::idleWith(link().status().idle, UINT8_MAX, index));
         case TxPower: return link().set(Command::WifiPower, companion::WifiPowerLevels[index].quarters);
         case Tcp: return link().set(Command::Tcp, index);
         case Ble: return link().set(Command::Bluetooth, index);
@@ -387,6 +390,10 @@ void ApplicationController::serviceCompanion(uint32_t now, scpi::Engine &engine)
     if (battery_.state().companionLow && link.state() == companion::Link::State::On &&
         !link.status().developmentEnabled && link.stop())
         view_.notify(Tooltip::Critical, tr(TextId::MsgBatteryTooLowForTheCompanion), now);
+    // "Stay awake while charging" (fork #14): on external power every Status counts as use, so the
+    // module's idle timer starts from zero when the charger goes.
+    if (link.state() == companion::Link::State::On && companion::awakeWhileCharging(battery_.state().external, link.status().idle))
+        link.activity();
     if (panel_ != Panel::Companion && !link.needsService(now)) return;
     const bool storageReady = uiReady_ && fs_.mounted() && shutdown_ == Shutdown::None && !recoveryPending_;
     // No writer of a .TMP runs while the web may delete or download one (fork #19).
