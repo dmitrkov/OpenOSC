@@ -15,4 +15,9 @@ bool GuiHeap::read(MemorySnapshot &output) {
     output.fragmentationPct = monitor.frag_pct;
     return true;
 }
+void *GuiHeap::spare(uint32_t bytes) {
+    MemorySnapshot heap;
+    if (!read(heap) || heap.largestFree < bytes || heap.free < bytes + SpareReserveBytes) return nullptr;
+    return lv_malloc(bytes);
+}
 } // namespace openosc

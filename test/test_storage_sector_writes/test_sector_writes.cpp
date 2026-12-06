@@ -185,8 +185,68 @@ void test_preallocate_without_a_free_run_leaves_the_file_to_grow() {
     TEST_ASSERT_EQUAL(sizeof bytes, data.size());
 }
 
+// A failed write or sync: what reached the file is not kept for a second flush, which would append the
+// same bytes again to the .TMP a failure keeps (FatDataFile::cancel(true)).
+void test_a_failed_sync_or_write_leaves_nothing_to_write_twice() {
+    test::RamDisk disk;
+    TEST_ASSERT_TRUE(test::format(disk));
+    TEST_ASSERT_TRUE(test::mount(disk));
+    Writer log(sectorA, 7);
+    log.open("/DMM00001.TMP");
+    for (int i = 0; i < 30; ++i) log.append(100);
+    disk.failing = true;
+    TEST_ASSERT_NOT_EQUAL(FR_OK, log.buffer.sync(log.file));
+    TEST_ASSERT_EQUAL(0, log.buffer.pending());
+    f_close(&log.file);
+    test::unmount();
+
+    test::RamDisk second;
+    TEST_ASSERT_TRUE(test::format(second));
+    TEST_ASSERT_TRUE(test::mount(second));
+    Writer csv(sectorB, 8);
+    csv.open("/CAP00001.TMP");
+    second.failing = true; // The first whole sector cannot be written.
+    static uint8_t piece[SectorBuffer::Bytes];
+    UINT written = 0;
+    TEST_ASSERT_NOT_EQUAL(FR_OK, csv.buffer.write(csv.file, piece, sizeof piece, written));
+    TEST_ASSERT_EQUAL(0, csv.buffer.pending());
+    f_close(&csv.file);
+}
+
+// A full volume: a whole sector that finds no cluster reports a short write (the writer's NoSpace); a
+// tail that finds none is FR_DENIED at sync and flush.
+void test_a_full_volume_reports_short_writes_and_denied_tails() {
+    test::RamDisk disk;
+    TEST_ASSERT_TRUE(test::format(disk));
+    TEST_ASSERT_TRUE(test::mount(disk));
+    FIL fill;
+    TEST_ASSERT_EQUAL(FR_OK, f_open(&fill, "/FILL.BIN", FA_CREATE_NEW | FA_WRITE));
+    static uint8_t chunk[SectorBuffer::Bytes];
+    for (UINT written = sizeof chunk; written == sizeof chunk;)
+        TEST_ASSERT_EQUAL(FR_OK, f_write(&fill, chunk, sizeof chunk, &written));
+    TEST_ASSERT_EQUAL(FR_OK, f_lseek(&fill, f_size(&fill) - SectorBuffer::Bytes)); // One cluster free.
+    TEST_ASSERT_EQUAL(FR_OK, f_truncate(&fill));
+    TEST_ASSERT_EQUAL(FR_OK, f_close(&fill));
+
+    Writer log(sectorA, 9);
+    log.open("/DMM00001.TMP");
+    log.append(SectorBuffer::Bytes); // The one free cluster.
+    static uint8_t piece[SectorBuffer::Bytes];
+    UINT written = 0;
+    TEST_ASSERT_EQUAL(FR_OK, log.buffer.write(log.file, piece, sizeof piece, written));
+    TEST_ASSERT_TRUE(written < sizeof piece);
+    TEST_ASSERT_EQUAL(0, log.buffer.pending());
+    TEST_ASSERT_EQUAL(FR_OK, log.buffer.write(log.file, piece, 100, written)); // A tail with no cluster left.
+    TEST_ASSERT_EQUAL(FR_DENIED, log.buffer.sync(log.file));
+    TEST_ASSERT_EQUAL(FR_OK, log.buffer.write(log.file, piece, 100, written));
+    TEST_ASSERT_EQUAL(FR_DENIED, log.buffer.flush(log.file));
+    f_close(&log.file);
+}
+
 int main(int, char**) {
     UNITY_BEGIN();
+    RUN_TEST(test_a_full_volume_reports_short_writes_and_denied_tails);
+    RUN_TEST(test_a_failed_sync_or_write_leaves_nothing_to_write_twice);
     RUN_TEST(test_unaligned_pieces_write_the_fat_sector_once_per_sync_not_per_cluster);
     RUN_TEST(test_small_appends_write_the_fat_sector_only_at_their_syncs);
     RUN_TEST(test_two_files_written_in_turn_write_each_sector_about_once);
