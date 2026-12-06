@@ -159,6 +159,7 @@ DataStatus FatDataFile::commitStep() {
     }
     staged_ = false;
     status_ = DataStatus::Ok;
+    storage::published(final_); // The Wireless Module may send it (fork #29).
     return status_;
 }
 bool FatDataFile::commit() {

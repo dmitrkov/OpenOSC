@@ -52,10 +52,23 @@ void test_the_highest_number_counts_every_extension_and_temporaries() {
     TEST_ASSERT_FALSE(highestFileNumber("/openosc/MISSING", "CAP", highest));
 }
 
+// A writer reports each file it publishes; only the ones the Wireless Module sends count (fork #29).
+void test_published_files_the_module_sends_count() {
+    using namespace openosc::storage;
+    const uint32_t before = publishedCount();
+    published("/openosc/CAPTURES/CAP00001.RAW");
+    published("/openosc/DECODE/DEC00001.CSV");
+    TEST_ASSERT_EQUAL(before, publishedCount());
+    published("/openosc/LOGS/SES00001.CSV");
+    published("/openosc/SCREENSHOTS/SCR00001-00000000.PNG");
+    TEST_ASSERT_EQUAL(before + 2, publishedCount());
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_a_name_gives_its_number);
     RUN_TEST(test_other_names_give_none);
     RUN_TEST(test_the_highest_number_counts_every_extension_and_temporaries);
+    RUN_TEST(test_published_files_the_module_sends_count);
     return UNITY_END();
 }

@@ -78,6 +78,7 @@ void ScreenshotWriter::service() {
         fail(tr(TextId::MsgScreenshotFinalizeFailed));
         return;
     }
+    storage::published(final_); // The Wireless Module may send it (fork #29).
     complete_ = true;
 }
 }

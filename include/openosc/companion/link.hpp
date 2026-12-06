@@ -23,7 +23,7 @@ public:
         SignalLevels signals;
         char ssid[SsidBytes + 1]{}, apPassword[PasswordBytes + 1]{};
     };
-    bool start();
+    bool start(bool quiet = false); // quiet: no "Waking" notice (woken to send files, fork #29).
     bool stop(bool releaseForRestart = false);
     bool request(Command command, const uint8_t *data = nullptr, size_t size = 0);
     bool set(Command command, uint8_t value) { return request(command, &value, 1); }
@@ -68,7 +68,7 @@ private:
     bool exchangeDue(uint32_t now) const;
     bool fileDue(uint32_t now) const;
     bool workDue(uint32_t now) const;
-    bool begin();
+    bool begin(bool quiet = false);
     void restart(InstrumentUsb &usb);
     void pollWire(uint32_t now, bool busWindow, InstrumentUsb &usb, scpi::Engine &engine);
     bool clockDue(uint32_t now) const { return utc_ && uint32_t(now - utcAt_) >= 3600000u; }

@@ -1,0 +1,91 @@
+// When the instrument wakes the sleeping Wireless Module to send files, and puts it back to sleep (fork #29,
+// developer 2026-12-06): once at the instrument's start (which also brings the module's upload state), after
+// a file the module sends is written while sending is on, every 15 min while files wait; never below the
+// battery threshold of #22. A module it woke quietly sleeps again once nothing is left to send, no network
+// comes, or it turns out not to send files; one the user woke or touched is left alone.
+#include "openosc/companion/upload_wake.hpp"
+#include <initializer_list>
+#include <unity.h>
+
+using namespace openosc::companion;
+using Action = UploadWake::Action;
+using Phase = UploadWake::Phase;
+
+namespace {
+UploadWake::Input in(uint32_t now, Phase phase, UploadState state, uint32_t published = 0, bool address = true,
+                     bool low = false) {
+    return {now, phase, state, published, address, low};
+}
+} // namespace
+
+void setUp() {}
+void tearDown() {}
+
+void test_the_start_wakes_it_once() {
+    UploadWake wake;
+    TEST_ASSERT_EQUAL(int(Action::Wake), int(wake.poll(in(100, Phase::Asleep, UploadState::Unknown))));
+    TEST_ASSERT_EQUAL(int(Action::None), int(wake.poll(in(200, Phase::Waking, UploadState::Unknown))));
+    TEST_ASSERT_EQUAL(int(Action::Sleep), int(wake.poll(in(1200, Phase::Awake, UploadState::Off)))); // Sending is off.
+    TEST_ASSERT_EQUAL(int(Action::None), int(wake.poll(in(1300, Phase::Asleep, UploadState::Off))));
+}
+void test_no_wake_below_the_battery_threshold() {
+    UploadWake wake;
+    TEST_ASSERT_EQUAL(int(Action::None), int(wake.poll(in(100, Phase::Asleep, UploadState::Unknown, 0, true, true))));
+    TEST_ASSERT_EQUAL(int(Action::None), int(wake.poll(in(200, Phase::Asleep, UploadState::Empty, 1, true, true))));
+}
+void test_the_user_s_module_is_left_alone() {
+    UploadWake wake;
+    TEST_ASSERT_EQUAL(int(Action::None), int(wake.poll(in(100, Phase::Awake, UploadState::Unknown)))); // Already on.
+    TEST_ASSERT_EQUAL(int(Action::None), int(wake.poll(in(30000, Phase::Awake, UploadState::Empty))));
+}
+void test_a_written_file_wakes_it_when_sending_is_on() {
+    UploadWake wake;
+    wake.poll(in(0, Phase::Awake, UploadState::Empty)); // The user's: no start wake.
+    TEST_ASSERT_EQUAL(int(Action::None), int(wake.poll(in(1000, Phase::Asleep, UploadState::Empty))));
+    TEST_ASSERT_EQUAL(int(Action::Wake), int(wake.poll(in(2000, Phase::Asleep, UploadState::Empty, 1))));
+    TEST_ASSERT_EQUAL(int(Action::None), int(wake.poll(in(2100, Phase::Waking, UploadState::Unknown, 1))));
+    // Woken, the module reports Pending until it has looked at the folders, then sends and empties.
+    TEST_ASSERT_EQUAL(int(Action::None), int(wake.poll(in(3000, Phase::Awake, UploadState::Pending, 1))));
+    TEST_ASSERT_EQUAL(int(Action::None), int(wake.poll(in(9000, Phase::Awake, UploadState::Pending, 2)))); // Another file.
+    TEST_ASSERT_EQUAL(int(Action::Sleep), int(wake.poll(in(12000, Phase::Awake, UploadState::Empty, 2))));
+}
+void test_a_written_file_does_not_wake_it_when_sending_is_off_or_unknown() {
+    for (auto state : {UploadState::Off, UploadState::Unknown}) {
+        UploadWake wake;
+        wake.poll(in(0, Phase::Awake, state));
+        TEST_ASSERT_EQUAL(int(Action::None), int(wake.poll(in(1000, Phase::Asleep, state, 5))));
+    }
+}
+void test_waiting_files_wake_it_every_15_minutes() {
+    UploadWake wake;
+    wake.poll(in(0, Phase::Asleep, UploadState::Unknown)); // The start wake at 0.
+    wake.poll(in(1000, Phase::Awake, UploadState::Pending, 0, false));
+    TEST_ASSERT_EQUAL(int(Action::Sleep), int(wake.poll(in(61000, Phase::Awake, UploadState::Pending, 0, false)))); // No network.
+    TEST_ASSERT_EQUAL(int(Action::None), int(wake.poll(in(899999, Phase::Asleep, UploadState::Pending))));
+    TEST_ASSERT_EQUAL(int(Action::Wake), int(wake.poll(in(900000, Phase::Asleep, UploadState::Pending))));
+}
+void test_an_older_module_sleeps_again() {
+    UploadWake wake;
+    wake.poll(in(0, Phase::Asleep, UploadState::Unknown));
+    TEST_ASSERT_EQUAL(int(Action::None), int(wake.poll(in(1000, Phase::Awake, UploadState::Unknown))));
+    TEST_ASSERT_EQUAL(int(Action::Sleep), int(wake.poll(in(11000, Phase::Awake, UploadState::Unknown))));
+}
+void test_the_user_takes_over_a_quiet_wake() {
+    UploadWake wake;
+    wake.poll(in(0, Phase::Asleep, UploadState::Unknown));
+    wake.user();
+    TEST_ASSERT_EQUAL(int(Action::None), int(wake.poll(in(2000, Phase::Awake, UploadState::Empty))));
+}
+
+int main() {
+    UNITY_BEGIN();
+    RUN_TEST(test_the_start_wakes_it_once);
+    RUN_TEST(test_no_wake_below_the_battery_threshold);
+    RUN_TEST(test_the_user_s_module_is_left_alone);
+    RUN_TEST(test_a_written_file_wakes_it_when_sending_is_on);
+    RUN_TEST(test_a_written_file_does_not_wake_it_when_sending_is_off_or_unknown);
+    RUN_TEST(test_waiting_files_wake_it_every_15_minutes);
+    RUN_TEST(test_an_older_module_sleeps_again);
+    RUN_TEST(test_the_user_takes_over_a_quiet_wake);
+    return UNITY_END();
+}

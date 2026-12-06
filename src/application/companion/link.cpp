@@ -69,16 +69,16 @@ bool Link::captureWaitStarved(uint32_t now) const {
     return busBlocked_ && uint32_t(now - blockedAt_) >= CaptureWaitMs && workDue(now);
 }
 
-bool Link::start() {
-    if (!begin()) return false;
+bool Link::start(bool quiet) {
+    if (!begin(quiet)) return false;
     recovery_ = {};
     return true;
 }
-bool Link::begin() {
+bool Link::begin(bool quiet) {
     if (state_ != State::Off && state_ != State::Unavailable && state_ != State::Debug) return false;
     if (state_ == State::Debug && deadline_) return false;
     state_ = State::Starting;
-    notice_ = TextId::MsgWakingTheCompanion;
+    notice_ = quiet ? TextId::Count : TextId::MsgWakingTheCompanion;
     status_ = {};
     networkCount_ = 0;
     loadingNetworks_ = noNetwork_ = false;
