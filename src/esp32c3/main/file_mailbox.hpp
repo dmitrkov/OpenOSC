@@ -7,10 +7,13 @@
 #include <atomic>
 
 namespace openosc::companion {
-// The HTTP server is the sole requester. The UART loop only exchanges queued frames.
+// One requester at a time (the HTTP server's Files, the uploader of fork #29), each for a whole session:
+// the instrument keeps one open folder or file for the link. The UART loop only exchanges queued frames.
 class FileMailbox {
 public:
-    FileMailbox() : mutex_(xSemaphoreCreateMutexStatic(&storage_)) {}
+    FileMailbox() : mutex_(xSemaphoreCreateMutexStatic(&storage_)), session_(xSemaphoreCreateMutexStatic(&sessionStorage_)) {}
+    bool claim(TickType_t wait) { return xSemaphoreTake(session_, wait) == pdTRUE; }
+    void release() { xSemaphoreGive(session_); }
     bool active() const { return active_.load(); }
     void active(bool value) { active_ = value; }
     void online(bool value) { online_ = value; }
@@ -81,8 +84,8 @@ private:
     private:
         SemaphoreHandle_t mutex_;
     };
-    StaticSemaphore_t storage_{};
-    SemaphoreHandle_t mutex_;
+    StaticSemaphore_t storage_{}, sessionStorage_{};
+    SemaphoreHandle_t mutex_, session_;
     std::atomic<bool> online_{false}, active_{false};
     Frame request_{}, reply_{};
     const uint8_t *next_ = nullptr;
