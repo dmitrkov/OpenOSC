@@ -21,8 +21,9 @@ public:
 
 private:
     struct Volume {
-        uint32_t fingerprint = 0, root = 0, rootBytes = 0;
+        uint32_t fingerprint = 0, root = 0, rootBytes = 0; // fingerprint: the boot sector's but its label.
         uint8_t bootState = 0;
+        uint32_t legacy = 0; // With the label, as builds before fork #25 marked the volume.
     };
     struct Record {
         uint32_t magic, sequence, target, dataCrc, bootState, crc;
@@ -46,6 +47,8 @@ private:
     bool clearSlots();
     bool markVolume(uint32_t fingerprint);
     bool takeOver(const Volume& volume);
+    bool recordIntent(const Volume& volume);
+    bool findIntent(uint32_t fingerprint, uint32_t& matching);
     bool finishTakeover(const Volume& volume);
     bool fail(const char* error);
     NorFlash& nor_;

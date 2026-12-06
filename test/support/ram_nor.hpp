@@ -2,7 +2,9 @@
 // The 16 MiB SPI NOR in RAM for the journal tests: NorFlash's methods as nor_io.cpp has them (erase to
 // 0xff, a program clears bits only and is verified, writeSector skips identical data unless forced),
 // without the SPI bus. operationsLeft cuts the power: that many erases and programs, then every one
-// fails, as when the device loses power mid-write. Include it in exactly one file of a test.
+// fails, as when the device loses power mid-write; `torn`: the one the cut stops is half done (the first
+// half of a page's bytes, of a sector's), as a real chip may leave it. Include it in exactly one file of
+// a test.
 #include "openosc/platform/watchdog.hpp"
 #include "openosc/storage/nor_flash.hpp"
 #include <cstring>
@@ -13,12 +15,21 @@ struct RamNor {
     static constexpr uint32_t Capacity = 16 * 1024 * 1024;
     std::vector<uint8_t> bytes = std::vector<uint8_t>(Capacity, 0xff);
     int operationsLeft = -1; // -1: no cut.
-    unsigned erases = 0;
-    bool operation() {
-        if (operationsLeft == 0) return false;
+    bool torn = false, cut = false; // cut: the power went (the operation that met it is the torn one).
+    unsigned erases = 0, operations = 0;
+    // True: the operation runs whole. False: the power is cut; `half` then says whether it runs half.
+    bool operation(bool& half) {
+        half = false;
+        if (cut || operationsLeft == 0) {
+            half = torn && !cut;
+            cut = true;
+            return false;
+        }
         if (operationsLeft > 0) --operationsLeft;
+        ++operations;
         return true;
     }
+    void restore() { operationsLeft = -1; cut = false; } // The power back.
 };
 inline RamNor nor;
 } // namespace test
@@ -44,16 +55,21 @@ bool NorFlash::matches(uint32_t address, const uint8_t* data, uint32_t size, boo
 }
 bool NorFlash::eraseSector(uint32_t address) {
     if ((address & 4095) || address >= geometry_.capacity) return fail("NOR ERASE OUT OF RANGE");
-    if (!test::nor.operation()) return fail("NOR POWER CUT");
-    std::memset(&test::nor.bytes[address], 0xff, 4096);
+    bool half;
+    const bool whole = test::nor.operation(half);
+    if (whole || half) std::memset(&test::nor.bytes[address], 0xff, whole ? 4096 : 2048);
+    if (!whole) return fail("NOR POWER CUT");
     ++test::nor.erases;
     return true;
 }
 bool NorFlash::programPage(uint32_t address, const uint8_t* data, uint16_t size) {
     if ((address & 255) + size > 256 || address >= geometry_.capacity || !data || !size)
         return fail("NOR PROGRAM OUT OF RANGE");
-    if (!test::nor.operation()) return fail("NOR POWER CUT");
-    for (uint16_t i = 0; i < size; ++i) test::nor.bytes[address + i] &= data[i];
+    bool half;
+    const bool whole = test::nor.operation(half);
+    if (whole || half)
+        for (uint16_t i = 0; i < (whole ? size : size / 2); ++i) test::nor.bytes[address + i] &= data[i];
+    if (!whole) return fail("NOR POWER CUT");
     bool identical;
     return matches(address, data, size, identical) && (identical || fail("NOR WRITE VERIFY FAILED"));
 }
