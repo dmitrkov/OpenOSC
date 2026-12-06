@@ -225,7 +225,8 @@ void Link::accept(const Frame &frame, uint32_t now, InstrumentUsb &usb) {
     case Command::Status: {
         if (frame.size < NetworkNameOffset || frame.data[1] > uint8_t(Mode::AccessPoint)) return;
         Status next{};
-        next.mode = Mode(frame.data[1]); next.flags = frame.data[2]; next.idle = frame.data[3];
+        next.mode = Mode(frame.data[1]); next.flags = frame.data[2]; next.idle = idleOf(frame.data[3]);
+        next.upload = frame.command == Command::Status ? uploadState(frame.data[3]) : status_.upload; // Hello: not asked.
         next.networks = frame.data[4] & NetworkCountMask;
         next.scpiSession = frame.data[4] & ScpiSession;
         next.developmentAvailable = frame.data[4] & DevelopmentAvailable;
@@ -254,7 +255,7 @@ void Link::accept(const Frame &frame, uint32_t now, InstrumentUsb &usb) {
         if (frame.size - offset > SsidBytes) return;
         std::memcpy(next.ssid, frame.data + offset, frame.size - offset);
         if (((next.flags ^ status_.flags) & ~Flag::FileRequest) || next.mode != status_.mode || next.ip != status_.ip ||
-            next.idle != status_.idle || next.networks != status_.networks || next.wifiPower != status_.wifiPower ||
+            next.idle != status_.idle || next.upload != status_.upload || next.networks != status_.networks || next.wifiPower != status_.wifiPower ||
             next.developmentAvailable != status_.developmentAvailable || next.developmentEnabled != status_.developmentEnabled ||
             std::strcmp(next.ssid, status_.ssid) || std::strcmp(next.apPassword, status_.apPassword)) ++revision_;
         status_ = next;
@@ -538,7 +539,7 @@ void Link::pollWire(uint32_t now, bool busWindow, InstrumentUsb &usb, scpi::Engi
         launch(queued_.command, queued_.data, queued_.size, now); queuedCommand_ = false;
         std::memset(queued_.data, 0, sizeof queued_.data);
     } else if (int32_t(now - statusAt_) >= 0) {
-        const uint8_t flags = (touched_ ? UserActivity : 0) | IncludeDevelopment | IncludeScpiSession | IncludeSignalLevels |
+        const uint8_t flags = (touched_ ? UserActivity : 0) | IncludeDevelopment | IncludeScpiSession | IncludeSignalLevels | IncludeUpload |
                               (Uart::debugAllowed() ? ReadoutUnprotected : 0) |
                               ((status_.flags & Flag::WifiSettings) ? IncludeWifiSettings : 0);
         launch(Command::Status, &flags, 1, now); statusAt_ = now + 550; touched_ = false;

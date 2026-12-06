@@ -314,6 +314,7 @@ private:
         reply_.data[2] = network_.flags() | Flag::WifiSettings | (files_.active() ? Flag::FileRequest : 0) |
                          (bluetooth_.enabled() ? Flag::Ble : 0);
         reply_.data[3] = network_.idle();
+        if (requestFlags & IncludeUpload) reply_.data[3] = withUploadState(network_.idle(), UploadState::Off);
         reply_.data[4] = network_.count();
         if ((requestFlags & IncludeScpiSession) && bridge_.session()) reply_.data[4] |= ScpiSession;
         if ((requestFlags & IncludeDevelopment) && network_.developmentAllowed()) {

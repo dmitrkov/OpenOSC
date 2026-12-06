@@ -79,7 +79,8 @@ public:
         case Wifi: case Idle: return PropertyKind::Choice;
         case TxPower: return link().status().wifiPower ? PropertyKind::Choice : PropertyKind::Info;
         case Development: return link().status().developmentAvailable ? PropertyKind::Toggle : PropertyKind::Info;
-        case Tcp: case Ble: case AwakeCharging: return PropertyKind::Toggle;
+        case Tcp: case Ble: return PropertyKind::Toggle;
+        case AwakeCharging: return storesAwakeCharging() ? PropertyKind::Toggle : PropertyKind::Info;
         case WirelessSwd: case Networks: case Sync: return PropertyKind::Action;
         default: return PropertyKind::Info;
         }
@@ -140,6 +141,10 @@ public:
                 if (!status.developmentAvailable) i18n::copy(out, size, TextId::CompanionUpdateEsp);
                 else PropertyList::value(row, out, size);
                 break;
+            case AwakeCharging:
+                if (!storesAwakeCharging()) i18n::copy(out, size, TextId::CompanionUpdateEsp);
+                else PropertyList::value(row, out, size);
+                break;
             case Pin:
                 if (status.flags & Flag::Ble) std::snprintf(out, size, "%06lu", (unsigned long)status.pin);
                 break;
@@ -153,7 +158,7 @@ public:
         if (item == TxPower) return link().status().wifiPower ? companion::WifiPowerCount : 0;
         if (item == Development) return link().status().developmentAvailable ? 2 : 0;
         return item == Wifi ? std::size(WifiModes) : item == Idle ? std::size(companion::IdleMinutes)
-            : item == Tcp || item == Ble || item == AwakeCharging ? 2 : 0;
+            : item == Tcp || item == Ble || (item == AwakeCharging && storesAwakeCharging()) ? 2 : 0;
     }
     unsigned option(unsigned row) const override {
         const auto &status = link().status();
@@ -203,6 +208,8 @@ public:
         idleSentAt_ = now | 1; // Never 0: 0 means nothing sent.
         return true;
     }
+    // A module that reports its upload state (fork #29) stores IdleAwakeCharging; an older one refuses it.
+    static bool storesAwakeCharging() { return link().status().upload != companion::UploadState::Unknown; }
     void clearPassword() { keyboard.clear(); }
     ui::Keyboard keyboard; // The Wi-Fi password as typed (Page::Password).
     static Link &link() { return companion::link(); }
