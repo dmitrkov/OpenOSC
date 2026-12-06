@@ -1,5 +1,6 @@
 #include "uploader.hpp"
 #include "file_session.hpp"
+#include "mutex_lock.hpp"
 #include "network_identity.hpp"
 #include "esp_crt_bundle.h"
 #include "esp_http_client.h"
@@ -13,20 +14,16 @@ namespace openosc::companion {
 namespace {
 using files::Operation;
 using files::Status;
+using Lock = MutexLock;
 constexpr char Namespace[] = "osc_upload", SettingsKey[] = "settings", KnownKey[] = "known";
+constexpr char DeliveryFileKey[] = "dlv_file", DeliveredKey[] = "dlv";
 constexpr const char *NumberKeys[] = {"n0", "n1", "n2", "n3"};
 static_assert(sizeof NumberKeys / sizeof *NumberKeys == UploadKindCount, "A number per kind");
-constexpr uint32_t ScanMs = 60000, IdleMs = 500, BusyMs = 5000;
+// ScanMs: files the instrument wrote while the module is awake are found at the next look.
+constexpr uint32_t ScanMs = 60000, IdleMs = 500;
 constexpr int TimeoutMs = 20000;
 
 uint32_t milliseconds() { return esp_timer_get_time() / 1000; }
-class Lock {
-public:
-    explicit Lock(SemaphoreHandle_t mutex) : mutex_(mutex) { xSemaphoreTake(mutex_, portMAX_DELAY); }
-    ~Lock() { xSemaphoreGive(mutex_); }
-private:
-    SemaphoreHandle_t mutex_;
-};
 // The folders of UploadKinds, each once.
 bool firstOfFolder(unsigned kind) {
     for (unsigned k = 0; k < kind; ++k)
@@ -51,6 +48,9 @@ void Uploader::initialize() {
         if (nvs_get_u32(nvs, NumberKeys[k], &value) == ESP_OK) numbers_.sent[k] = value;
         else numbers_.known &= uint8_t(~(1u << k));
     }
+    // A file one destination took before the module slept (fork #29): not sent there again.
+    if (nvs_get_u32(nvs, DeliveryFileKey, &delivery_.id) != ESP_OK || nvs_get_u8(nvs, DeliveredKey, &delivery_.delivered) != ESP_OK)
+        delivery_ = {};
     nvs_close(nvs);
 }
 
@@ -84,7 +84,7 @@ bool Uploader::configure(upload::Settings settings, bool clearTelegram, bool cle
     settings_ = settings;
     enabled_ = on;
     scanned_ = false;
-    ++revision_;
+    reconnected_ = true; // A file stalled on the old settings goes with the new ones.
     return true;
 }
 
@@ -108,7 +108,7 @@ UploadState Uploader::state() const {
 Uploader::View Uploader::view() const {
     Lock lock(mutex_);
     return {settings_.enabled, settings_.telegram(), settings_.webhook(), online_.load(), stalled_.load(),
-            settings_.limitKb, state(), sent_, skipped_};
+            settings_.limitKb, state(), sent_, skipped_, failed_};
 }
 
 void Uploader::runTask(void *context) { static_cast<Uploader *>(context)->run(); }
@@ -132,8 +132,9 @@ void Uploader::run() {
             stalled_ = false;
         }
         if (!scanned_.load() || milliseconds() - scannedAt >= ScanMs) {
-            if (!scan()) {
-                vTaskDelay(pdMS_TO_TICKS(BusyMs));
+            if (!scan()) { // The instrument's disk busy (its own browser, a host on USB).
+                blocked_ = true;
+                vTaskDelay(pdMS_TO_TICKS(pause_.next()));
                 continue;
             }
             scannedAt = milliseconds();
@@ -142,6 +143,7 @@ void Uploader::run() {
         while (kind < UploadKindCount && !picks_[kind].found()) ++kind;
         if (kind == UploadKindCount) {
             empty_ = true;
+            blocked_ = false;
             vTaskDelay(pdMS_TO_TICKS(1000));
             continue;
         }
@@ -152,65 +154,61 @@ void Uploader::run() {
             continue;
         }
         sending_ = true;
-        const auto result = send(kind, picks_[kind]);
+        const auto result = send(kind, picks_[kind].front());
         sending_ = false;
         blocked_ = result == Result::Busy; // Waiting for the instrument does not keep the module awake.
+        if (result != Result::Busy) pause_.clear();
         switch (result) {
         case Result::Sent:
         case Result::Skip:
-            numbers_.sent[kind] = picks_[kind].number;
+            numbers_.sent[kind] = picks_[kind].front().number;
             storeNumbers();
+            if (delivery_.delivered) { // A partial delivery was stored: the file is done.
+                delivery_ = {};
+                storeDelivery();
+            }
             retry_.done();
-            delivered_ = 0;
-            scanned_ = false; // The next one of the kind: from the folder again.
+            picks_[kind].pop();
+            if (!picks_[kind].found()) scanned_ = false; // Kept no more: from the folder again.
             break;
         case Result::Retry:
             retry_.failed(milliseconds());
             stalled_ = retry_.stalled();
             break;
-        case Result::Busy: vTaskDelay(pdMS_TO_TICKS(BusyMs)); break;
+        case Result::Busy: vTaskDelay(pdMS_TO_TICKS(pause_.next())); break;
         }
     }
 }
 
 bool Uploader::scan() {
     for (unsigned pass = 0; pass < 2; ++pass) {
-        uint32_t highest[UploadKindCount]{};
-        upload::Pick picks[UploadKindCount]{};
-        {
-            for (unsigned folder = 0; folder < UploadKindCount; ++folder) {
-                if (!firstOfFolder(folder)) continue;
-                // A session per folder: the instrument takes a new path only once Close ended the listing.
-                FileSession session(files_, pdMS_TO_TICKS(1000));
-                if (!session.claimed()) return false;
-                if (session.path(UploadKinds[folder].folder) != Status::Ok) return false;
-                const auto opened = session.call(Operation::List);
-                if (opened == Status::Missing) continue; // Not made yet, or formatted: nothing there.
-                if (opened != Status::Ok) return false;
-                for (;;) {
-                    FileSession::Entry entry;
-                    const auto result = session.next(entry);
-                    if (result == Status::End) break;
-                    if (result == Status::Skip) continue;
-                    if (result != Status::Ok) return false;
-                    if (entry.directory) continue;
-                    for (unsigned k = 0; k < UploadKindCount; ++k) {
-                        if (std::strcmp(UploadKinds[k].folder, UploadKinds[folder].folder)) continue;
-                        const uint32_t number = storage::fileNumber(entry.name, UploadKinds[k].prefix);
-                        if (number > highest[k]) highest[k] = number;
-                        if (uploadKind(UploadKinds[folder].folder, entry.name) == k)
-                            picks[k].consider(numbers_.sent[k], entry.name, number, entry.size);
-                    }
-                }
+        upload::Survey survey;
+        for (unsigned folder = 0; folder < UploadKindCount; ++folder) {
+            if (!firstOfFolder(folder)) continue;
+            // A session per folder: the instrument takes a new path only once Close ended the listing.
+            FileSession session(files_, pdMS_TO_TICKS(1000), false);
+            if (!session.claimed()) return false;
+            const char *path = UploadKinds[folder].folder;
+            if (session.path(path) != Status::Ok) return false;
+            const auto opened = session.call(Operation::List);
+            if (opened == Status::Missing) continue; // Not made yet, or formatted: nothing there.
+            if (opened != Status::Ok) return false;
+            for (;;) {
+                FileSession::Entry entry;
+                const auto result = session.next(entry);
+                if (result == Status::End) break;
+                if (result == Status::Skip) continue;
+                if (result != Status::Ok) return false;
+                survey.entry(path, entry.name, entry.size, entry.directory, numbers_);
             }
         }
         bool changed = false;
-        for (unsigned k = 0; k < UploadKindCount; ++k) changed |= numbers_.begin(k, highest[k]);
+        for (unsigned k = 0; k < UploadKindCount; ++k) changed |= numbers_.begin(k, survey.highest[k]);
         if (changed) { // A first look or a reset: the picks were made against the older numbers.
             storeNumbers();
             continue;
         }
-        std::memcpy(picks_, picks, sizeof picks_);
+        std::memcpy(picks_, survey.picks, sizeof picks_);
         scanned_ = true;
         return true;
     }
@@ -229,18 +227,19 @@ Uploader::Result Uploader::send(unsigned kind, const upload::Pick &pick) {
         report(skipped_, pick.name, "limit", 0, text);
         return Result::Skip;
     }
-    const uint32_t id = uint32_t(kind) << 24 | pick.number;
-    if (id != current_) {
-        current_ = id;
-        delivered_ = 0;
-    }
     char path[64];
     std::snprintf(path, sizeof path, "%s/%s", UploadKinds[kind].folder, pick.name);
+    // Before any connection (TLS takes seconds): the instrument can give the file now.
+    if (const auto result = available(path, pick.size); result != Result::Sent) {
+        if (result == Result::Skip) report(skipped_, pick.name, "instrument", 0, "Deleted before it was sent");
+        return result;
+    }
+    const uint8_t delivered = delivery_.start(uint32_t(kind) << 24 | pick.number);
     char device[ApNameBytes + 1] = "OpenOSC";
     networkName(device);
     auto &destinations = destinations_; // Off the task's stack, which the TLS handshake needs.
     destinations[0] = destinations[1] = {};
-    bool use[2] = {settings.telegram(), settings.webhook()};
+    const bool use[2] = {settings.telegram(), settings.webhook()};
     auto &telegram = destinations[0];
     telegram.label = "Telegram";
     std::snprintf(telegram.url, sizeof telegram.url, "https://api.telegram.org/bot%s/sendDocument", settings.telegramToken);
@@ -257,13 +256,18 @@ Uploader::Result Uploader::send(unsigned kind, const upload::Pick &pick) {
     webhook.fileField = "file";
     bool skipped = false, sent = false;
     for (unsigned d = 0; d < 2; ++d) {
-        if (!use[d] || (delivered_ & (1u << d))) continue;
+        if (!use[d] || (delivered & (1u << d))) continue;
         // HTTPS checks the certificate's dates: wait for the clock (SNTP in Station mode).
         if (!std::strncmp(destinations[d].url, "https://", 8) && !timeValid_.load()) return Result::Busy;
         Report result{};
         const auto outcome = post(destinations[d], path, pick.size, result);
-        if (outcome == Result::Retry || outcome == Result::Busy) return outcome;
-        delivered_ |= uint8_t(1u << d);
+        if (outcome == Result::Busy) return outcome;
+        if (outcome == Result::Retry) {
+            report(failed_, pick.name, destinations[d].label, result.status, result.text);
+            return outcome;
+        }
+        delivery_.done(d);
+        if (d == 0 && use[1] && !(delivered & 2)) storeDelivery(); // Kept over a sleep while the webhook still fails.
         if (outcome == Result::Skip) {
             skipped = true;
             report(skipped_, pick.name, destinations[d].label, result.status, result.text);
@@ -275,9 +279,26 @@ Uploader::Result Uploader::send(unsigned kind, const upload::Pick &pick) {
     return skipped && !sent ? Result::Skip : Result::Sent;
 }
 
-// The connection first (TLS can take seconds), then the file's bytes in one session with the instrument:
-// its file requests, which hold back captures, last only while the bytes are read. `size`: the folder's,
-// checked against the instrument's when it opens the file.
+// Sent: the file opens with the folder's size; Skip: deleted; Busy: not now (a recording, a writer, the
+// instrument's own browser), or changed since the folder was read (read again).
+Uploader::Result Uploader::available(const char *path, uint32_t size) {
+    FileSession session(files_, pdMS_TO_TICKS(5000), false);
+    if (!session.claimed()) return Result::Busy;
+    uint32_t left = 0;
+    bool malformed = false;
+    auto status = session.path(path);
+    if (status == Status::Ok) status = session.download(left, malformed);
+    if (status == Status::Missing) return Result::Skip;
+    if (status != Status::Ok) return Result::Busy;
+    if (left != size) {
+        scanned_ = false;
+        return Result::Busy;
+    }
+    return Result::Sent;
+}
+
+// The connection first, then the file's bytes in one session with the instrument: its file requests,
+// which hold back captures, last only while the bytes are read. `size`: checked by available().
 Uploader::Result Uploader::post(const Destination &destination, const char *path, uint32_t size, Report &result) {
     const char *name = std::strrchr(path, '/') + 1;
     const size_t headSize = upload::multipartHead(head_, sizeof head_, destination.fields, destination.count, destination.fileField, name);
@@ -302,22 +323,33 @@ Uploader::Result Uploader::post(const Destination &destination, const char *path
     std::snprintf(type, sizeof type, "multipart/form-data; boundary=%s", upload::Boundary);
     esp_http_client_set_header(client, "Content-Type", type);
     if (*destination.authorization) esp_http_client_set_header(client, "Authorization", destination.authorization);
-    const int length = int(headSize + size + tailSize);
-    if (esp_http_client_open(client, length) != ESP_OK) return Result::Retry;
-    if (esp_http_client_write(client, head_, int(headSize)) != int(headSize)) return Result::Retry;
+    // The server's answer: also after it closed the connection early (413, 401 before the body), so a
+    // refusal skips the file instead of holding the queue.
+    const auto answer = [&]() {
+        if (esp_http_client_fetch_headers(client) < 0) return Result::Retry;
+        result.status = esp_http_client_get_status_code(client);
+        const int read = esp_http_client_read(client, result.text, sizeof result.text - 1);
+        result.text[read > 0 ? read : 0] = '\0';
+        for (char *p = result.text; *p; ++p)
+            if (*p < ' ' || *p > '~') *p = ' '; // Shown on the web page.
+        switch (upload::classify(result.status)) {
+        case upload::Outcome::Sent: return Result::Sent;
+        case upload::Outcome::Skip: return Result::Skip;
+        default: return Result::Retry;
+        }
+    };
+    if (esp_http_client_open(client, int(headSize + size + tailSize)) != ESP_OK) return Result::Retry;
+    if (esp_http_client_write(client, head_, int(headSize)) != int(headSize)) return answer();
     {
-        FileSession session(files_, pdMS_TO_TICKS(5000));
+        FileSession session(files_, pdMS_TO_TICKS(5000), false);
         if (!session.claimed()) return Result::Busy;
         uint32_t left = 0;
+        bool malformed = false;
         auto status = session.path(path);
-        if (status == Status::Ok) status = session.download(left);
-        if (status == Status::Missing) { // Deleted meanwhile.
-            result.status = 0;
-            std::snprintf(result.text, sizeof result.text, "Deleted before it was sent");
-            return Result::Skip;
-        }
-        if (status != Status::Ok) return Result::Busy; // Writing, a recording or the instrument's own browser.
-        if (left != size) { // Changed since the folder was read: read it again.
+        if (status == Status::Ok) status = session.download(left, malformed);
+        if (status == Status::Missing) return Result::Skip;
+        if (status != Status::Ok) return Result::Busy;
+        if (left != size) {
             scanned_ = false;
             return Result::Busy;
         }
@@ -326,22 +358,12 @@ Uploader::Result Uploader::post(const Destination &destination, const char *path
             unsigned got = 0;
             // Cut short, the request is incomplete and the server drops it: an attempt like a failed send.
             if (session.read(data, got, left) != Status::Ok) return Result::Retry;
-            if (esp_http_client_write(client, reinterpret_cast<const char *>(data), int(got)) != int(got)) return Result::Retry;
+            if (esp_http_client_write(client, reinterpret_cast<const char *>(data), int(got)) != int(got)) return answer();
             left -= got;
         }
     }
-    if (esp_http_client_write(client, tail_, int(tailSize)) != int(tailSize)) return Result::Retry;
-    if (esp_http_client_fetch_headers(client) < 0) return Result::Retry;
-    result.status = esp_http_client_get_status_code(client);
-    const int read = esp_http_client_read(client, result.text, sizeof result.text - 1);
-    result.text[read > 0 ? read : 0] = '\0';
-    for (char *p = result.text; *p; ++p)
-        if (*p < ' ' || *p > '~') *p = ' '; // Shown on the web page.
-    switch (upload::classify(result.status)) {
-    case upload::Outcome::Sent: return Result::Sent;
-    case upload::Outcome::Skip: return Result::Skip;
-    default: return Result::Retry;
-    }
+    if (esp_http_client_write(client, tail_, int(tailSize)) != int(tailSize)) return answer();
+    return answer();
 }
 
 void Uploader::storeNumbers() {
@@ -350,6 +372,14 @@ void Uploader::storeNumbers() {
     bool ok = nvs_set_u8(nvs, KnownKey, numbers_.known) == ESP_OK;
     for (unsigned k = 0; k < UploadKindCount; ++k) ok = ok && nvs_set_u32(nvs, NumberKeys[k], numbers_.sent[k]) == ESP_OK;
     if (ok) nvs_commit(nvs);
+    nvs_close(nvs);
+}
+
+void Uploader::storeDelivery() {
+    nvs_handle_t nvs;
+    if (nvs_open(Namespace, NVS_READWRITE, &nvs) != ESP_OK) return;
+    if (nvs_set_u32(nvs, DeliveryFileKey, delivery_.id) == ESP_OK && nvs_set_u8(nvs, DeliveredKey, delivery_.delivered) == ESP_OK)
+        nvs_commit(nvs);
     nvs_close(nvs);
 }
 

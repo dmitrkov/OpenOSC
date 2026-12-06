@@ -432,7 +432,8 @@ void ApplicationController::serviceCompanion(uint32_t now, scpi::Engine &engine)
         const auto action = uploadWake.poll({now, phase, status.upload, storage::publishedCount(),
                                              status.mode == Mode::Station && status.ip != 0, battery_.state().companionLow,
                                              !link.time(now), bool(status.flags & Flag::TimeValid),
-                                             status.scpiSession || status.signals.apClients != 0});
+                                             status.scpiSession || status.signals.apClients != 0,
+                                             bool(status.flags & Flag::FileRequest)});
         if (action == companion::UploadWake::Action::Wake) link.start(true);
         else if (action == companion::UploadWake::Action::Sleep) link.stop();
         else if (action == companion::UploadWake::Action::Clock && link.request(Command::Clock)) uploadWake.clockSent();

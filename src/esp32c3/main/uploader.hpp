@@ -12,7 +12,7 @@ namespace openosc::companion {
 // multipart as they are read. Runs in its own task while sending is on and the module is in Station mode.
 class Uploader {
 public:
-    struct Report { // The last file sent and the last one skipped, for the web page.
+    struct Report { // For the web page: the last file sent, skipped, or waiting after a failure.
         char file[40]{}, destination[12]{}, text[96]{};
         int status = 0;
     };
@@ -20,7 +20,7 @@ public:
         bool enabled, telegram, webhook, online, stalled;
         uint32_t limitKb;
         UploadState state;
-        Report sent, skipped;
+        Report sent, skipped, failed;
     };
     explicit Uploader(FileMailbox &files) : files_(files) {}
     void initialize();
@@ -30,7 +30,7 @@ public:
     void poll(bool online, bool timeValid);
     UploadState state() const;
     // Keeps the module awake: a file on its way, or files waiting for a network that is there (with the
-    // time HTTPS needs: a network without the internet must not hold it awake).
+    // time HTTPS needs: a network without the internet must not hold it awake), not for a busy instrument.
     bool busy() const {
         return sending_.load() ||
                (enabled() && online_.load() && timeValid_.load() && !stalled_.load() && !empty_.load() && !blocked_.load());
@@ -39,14 +39,22 @@ public:
 
 private:
     enum class Result : uint8_t { Sent, Retry, Skip, Busy };
-    struct Destination { const char *label; char url[256]; char authorization[160]; upload::Field fields[2]; unsigned count; const char *fileField; };
+    struct Destination {
+        const char *label;
+        char url[256], authorization[160];
+        upload::Field fields[2];
+        unsigned count;
+        const char *fileField;
+    };
     static void runTask(void *context);
     void run();
     bool enabled() const { return enabled_.load(); }
     bool scan(); // False: the instrument's files could not be read now.
     Result send(unsigned kind, const upload::Pick &pick);
+    Result available(const char *path, uint32_t size); // The instrument can give the file now (no network).
     Result post(const Destination &destination, const char *path, uint32_t size, Report &report);
     void storeNumbers();
+    void storeDelivery();
     void report(Report &into, const char *file, const char *destination, int status, const char *text);
 
     FileMailbox &files_;
@@ -55,15 +63,14 @@ private:
     TaskHandle_t task_ = nullptr;
     upload::Settings settings_{};
     upload::Numbers numbers_{};
-    upload::Pick picks_[UploadKindCount]{};
+    upload::Picks picks_[UploadKindCount]{};
     upload::Retry retry_{};
-    uint8_t delivered_ = 0; // A bit per destination that took the current file already.
-    uint32_t current_ = 0;  // Its kind << 24 | number: a new file starts with no destination done.
-    Report sent_{}, skipped_{};
+    upload::Delivery delivery_{};
+    upload::BusyPause pause_{};
+    Report sent_{}, skipped_{}, failed_{};
     Destination destinations_[2]{}; // The task's, off its stack.
     char head_[512]{}, tail_[64]{};
     std::atomic<bool> enabled_{false}, online_{false}, timeValid_{false}, scanned_{false}, empty_{false},
         sending_{false}, stalled_{false}, reconnected_{false}, forget_{false}, blocked_{false};
-    std::atomic<unsigned> revision_{0};
 };
 }

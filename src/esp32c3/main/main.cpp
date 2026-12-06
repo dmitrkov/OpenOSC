@@ -134,7 +134,7 @@ public:
                 }
                 if (network_.developmentEnabled()) sleepTimer.stayAwake(now);
                 else sleepTimer.poll(now, idleMinutes(network_.idle()), network_.apHasClients() || bluetooth_.connected() ||
-                                     portal_.hasClients() || portal_.updating() || files_.active() || bridge_.session() ||
+                                     portal_.hasClients() || portal_.updating() || files_.keepsAwake() || bridge_.session() ||
                                      (linked && network_.mode() == Mode::Station && remote_.enabled()) || uploader_.busy());
                 if (!sleepTimer.pending() && reply_.data[0] == uint8_t(Result::Sleeping)) haveReply_ = false;
             }

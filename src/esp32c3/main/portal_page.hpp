@@ -101,11 +101,11 @@ inline constexpr char RelayForm[] = R"html(
 </form>
 )html";
 // Sending new files (fork #29). Secrets are never shown back: an empty field keeps the saved one.
-inline constexpr char UploadForm[] = R"html(
+inline constexpr char UploadFormStart[] = R"html(
 <form class="row" method="post" action="/upload">
 <div class="fields">
-<label>Send new files <select name="enabled"><option value="1">On</option><option value="0">Off</option></select></label>
-<label>Size limit, KB <input name="limit_kb" type="number" min="1" max="10240" value="1024" required></label>
+<label>Send new files <select name="enabled">)html";
+inline constexpr char UploadForm[] = R"html(
 <label>Telegram bot token <input name="telegram_token" type="password" autocomplete="new-password" maxlength="63" placeholder="Keep saved"></label>
 <label>Telegram chat ID <input name="chat_id" maxlength="39" placeholder="Keep saved"></label>
 <label>Webhook URL <input name="webhook_url" type="password" autocomplete="new-password" maxlength="191" placeholder="Keep saved"></label>
@@ -195,7 +195,15 @@ inline esp_err_t fileUpload(httpd_req_t *req, const Uploader::View &view) {
         return httpd_resp_sendstr_chunk(req, ")");
     };
     if (report("Last sent", view.sent) != ESP_OK || report("Last skipped", view.skipped) != ESP_OK ||
-        httpd_resp_sendstr_chunk(req, "</p></div>") != ESP_OK) return ESP_FAIL;
+        report("Last failure, waiting", view.failed) != ESP_OK || httpd_resp_sendstr_chunk(req, "</p></div>") != ESP_OK)
+        return ESP_FAIL;
+    // The form shows what is saved: saving it for a new token changes nothing else.
+    std::snprintf(line, sizeof line,
+                  "</select></label>\n<label>Size limit, KB <input name=\"limit_kb\" type=\"number\" min=\"1\" max=\"10240\" "
+                  "value=\"%lu\" required></label>", (unsigned long)view.limitKb);
+    if (httpd_resp_sendstr_chunk(req, UploadFormStart) != ESP_OK || option(req, 1, view.enabled, "On") != ESP_OK ||
+        option(req, 0, !view.enabled, "Off") != ESP_OK || httpd_resp_sendstr_chunk(req, line) != ESP_OK)
+        return ESP_FAIL;
     return httpd_resp_sendstr_chunk(req, UploadForm);
 }
 inline esp_err_t trustedScpiHosts(httpd_req_t *req, const char *hosts) {

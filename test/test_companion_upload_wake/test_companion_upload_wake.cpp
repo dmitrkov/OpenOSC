@@ -14,7 +14,7 @@ using Phase = UploadWake::Phase;
 namespace {
 UploadWake::Input in(uint32_t now, Phase phase, UploadState state, uint32_t published = 0, bool address = true,
                      bool low = false, bool clockNeeded = false, bool timeValid = false) {
-    return {now, phase, state, published, address, low, clockNeeded, timeValid, false};
+    return {now, phase, state, published, address, low, clockNeeded, timeValid, false, false};
 }
 } // namespace
 
@@ -59,8 +59,8 @@ void test_a_written_file_does_not_wake_it_when_sending_is_off_or_unknown() {
 void test_waiting_files_wake_it_every_15_minutes() {
     UploadWake wake;
     wake.poll(in(0, Phase::Asleep, UploadState::Unknown)); // The start wake at 0.
-    wake.poll(in(1000, Phase::Awake, UploadState::Pending, 0, false));
-    TEST_ASSERT_EQUAL(int(Action::Sleep), int(wake.poll(in(61000, Phase::Awake, UploadState::Pending, 0, false)))); // No network.
+    wake.poll(in(1000, Phase::Awake, UploadState::Pending));
+    TEST_ASSERT_EQUAL(int(Action::Sleep), int(wake.poll(in(601000, Phase::Awake, UploadState::Pending)))); // The server fails.
     TEST_ASSERT_EQUAL(int(Action::None), int(wake.poll(in(899999, Phase::Asleep, UploadState::Pending))));
     TEST_ASSERT_EQUAL(int(Action::Wake), int(wake.poll(in(900000, Phase::Asleep, UploadState::Pending))));
 }
@@ -110,8 +110,7 @@ void test_the_state_reported_awake_counts_while_asleep() {
     wake.poll(in(0, Phase::Awake, UploadState::Empty));
     TEST_ASSERT_EQUAL(int(Action::Wake), int(wake.poll(in(1000, Phase::Asleep, UploadState::Unknown, 1))));
     wake.poll(in(2000, Phase::Awake, UploadState::Pending, 1));
-    wake.poll(in(9000, Phase::Awake, UploadState::Pending, 1, false));
-    wake.poll(in(70000, Phase::Awake, UploadState::Pending, 1, false)); // No network: Sleep.
+    TEST_ASSERT_EQUAL(int(Action::Sleep), int(wake.poll(in(602000, Phase::Awake, UploadState::Pending, 1))));
     TEST_ASSERT_EQUAL(int(Action::Wake), int(wake.poll(in(901000, Phase::Asleep, UploadState::Unknown, 1))));
 }
 // Someone on the module (an SCPI session, a phone on its access point): no longer the quiet wake's module.
@@ -122,6 +121,41 @@ void test_a_client_takes_over_a_quiet_wake() {
     input.inUse = true;
     TEST_ASSERT_EQUAL(int(Action::None), int(wake.poll(input)));
     TEST_ASSERT_EQUAL(int(Action::None), int(wake.poll(in(2000, Phase::Awake, UploadState::Off))));
+}
+// No network at the wakes for waiting files (the field, an access point): the pause doubles up to 4 h; a new
+// file or the user starts it again from 15 minutes.
+void test_no_network_waits_longer_each_time() {
+    UploadWake wake;
+    wake.poll(in(0, Phase::Asleep, UploadState::Unknown));
+    wake.poll(in(1000, Phase::Awake, UploadState::Pending, 0, false));
+    wake.poll(in(61000, Phase::Awake, UploadState::Pending, 0, false)); // Sleep: no network.
+    TEST_ASSERT_EQUAL(int(Action::None), int(wake.poll(in(1799999, Phase::Asleep, UploadState::Unknown))));
+    TEST_ASSERT_EQUAL(int(Action::Wake), int(wake.poll(in(1800000, Phase::Asleep, UploadState::Unknown)))); // 30 min.
+    wake.poll(in(1801000, Phase::Awake, UploadState::Pending, 0, false));
+    wake.poll(in(1861000, Phase::Awake, UploadState::Pending, 0, false));
+    TEST_ASSERT_EQUAL(int(Action::None), int(wake.poll(in(1800000 + 3599999, Phase::Asleep, UploadState::Unknown))));
+    TEST_ASSERT_EQUAL(int(Action::Wake), int(wake.poll(in(1800000 + 3600000, Phase::Asleep, UploadState::Unknown)))); // 1 h.
+}
+// A file still being read (the instrument sees file requests) keeps the quiet wake past 10 minutes, up to an hour.
+void test_a_transfer_keeps_the_quiet_wake() {
+    UploadWake wake;
+    wake.poll(in(0, Phase::Asleep, UploadState::Unknown));
+    wake.poll(in(1000, Phase::Awake, UploadState::Pending));
+    UploadWake::Input reading = in(601000, Phase::Awake, UploadState::Pending);
+    reading.transferring = true;
+    TEST_ASSERT_EQUAL(int(Action::None), int(wake.poll(reading)));
+    reading.now = 1000 + 3600000;
+    TEST_ASSERT_EQUAL(int(Action::Sleep), int(wake.poll(reading)));
+}
+// A file written just before the sleep: the module reports Empty until it reads the folder again.
+void test_a_file_written_while_awake_waits_for_the_module() {
+    UploadWake wake;
+    wake.poll(in(0, Phase::Asleep, UploadState::Unknown));
+    wake.poll(in(1000, Phase::Awake, UploadState::Pending));
+    TEST_ASSERT_EQUAL(int(Action::None), int(wake.poll(in(2000, Phase::Awake, UploadState::Empty, 1))));
+    TEST_ASSERT_EQUAL(int(Action::None), int(wake.poll(in(60000, Phase::Awake, UploadState::Empty, 1))));
+    TEST_ASSERT_EQUAL(int(Action::None), int(wake.poll(in(61000, Phase::Awake, UploadState::Pending, 1)))); // Seen.
+    TEST_ASSERT_EQUAL(int(Action::Sleep), int(wake.poll(in(62000, Phase::Awake, UploadState::Empty, 1))));
 }
 void test_the_user_takes_over_a_quiet_wake() {
     UploadWake wake;
@@ -145,6 +179,9 @@ int main() {
     RUN_TEST(test_the_clock_wait_ends_after_a_minute);
     RUN_TEST(test_the_state_reported_awake_counts_while_asleep);
     RUN_TEST(test_a_client_takes_over_a_quiet_wake);
+    RUN_TEST(test_no_network_waits_longer_each_time);
+    RUN_TEST(test_a_transfer_keeps_the_quiet_wake);
+    RUN_TEST(test_a_file_written_while_awake_waits_for_the_module);
     RUN_TEST(test_the_user_takes_over_a_quiet_wake);
     return UNITY_END();
 }

@@ -11,8 +11,12 @@ namespace openosc::companion {
 // A module the user woke, or touched since, is left alone. Quiet: the menu shows no "Waking" notice.
 class UploadWake {
 public:
-    // MaxQuietMs: files that cannot go (a server failing again and again) do not keep it awake for long.
-    static constexpr uint32_t RetryMs = 15 * 60 * 1000, NoNetworkMs = 60000, UnknownMs = 10000, MaxQuietMs = 10 * 60 * 1000;
+    // MaxQuietMs: files that cannot go (a server failing again and again) do not keep it awake for long;
+    // MaxTransferMs while it is still reading a file. RetryMs doubles up to MaxRetryMs while wakes find no
+    // network (the field, an access point). ScanWaitMs: a file written while it is awake, until it has looked.
+    static constexpr uint32_t RetryMs = 15 * 60 * 1000, MaxRetryMs = 4 * 60 * 60 * 1000, NoNetworkMs = 60000,
+                              UnknownMs = 10000, MaxQuietMs = 10 * 60 * 1000, MaxTransferMs = 60 * 60 * 1000,
+                              ScanWaitMs = 75000;
     // Asleep: off, or no reply (without a state saying sending is on, it is not woken again for files).
     enum class Phase : uint8_t { Asleep, Waking, Awake, Other }; // Other: stopping, Wireless SWD.
     enum class Action : uint8_t { None, Wake, Sleep, Clock }; // Clock: ask the module for the time (#11).
@@ -26,6 +30,7 @@ public:
         bool clockNeeded;   // The instrument has no time yet (developer 2026-12-06: set it at the start wake).
         bool timeValid;     // The module has the time (Flag::TimeValid).
         bool inUse;         // Someone on the module: an SCPI session, a client of its access point.
+        bool transferring;  // The module reads the instrument's files (Flag::FileRequest).
     };
     Action poll(const Input &in) {
         // The link forgets the status when the module sleeps: the last state it reported awake stands.
@@ -41,12 +46,20 @@ public:
             const bool written = in.published != seen_;
             seen_ = in.published;
             if (in.low) return Action::None;
-            if (written && uploadEnabled(known_)) return wake(in.now);
-            if (known_ == UploadState::Pending && uint32_t(in.now - wokenAt_) >= RetryMs) return wake(in.now);
+            if (written && uploadEnabled(known_)) {
+                retryMs_ = RetryMs; // A new file: a network may be there again.
+                return wake(in.now);
+            }
+            if (known_ == UploadState::Pending && uint32_t(in.now - wokenAt_) >= retryMs_) return wake(in.now);
             return Action::None;
         }
         case Phase::Awake: {
-            seen_ = in.published; // The module looks at the folders itself while it is awake.
+            if (in.published != seen_) { // The module finds it at its next look at the folders.
+                seen_ = in.published;
+                writtenAwake_ = true;
+                writtenAt_ = in.now;
+            }
+            if (in.state == UploadState::Pending) writtenAwake_ = false;
             if (in.inUse) quiet_ = false;
             if (!quiet_) return Action::None;
             if (!awakeSeen_) { awakeSeen_ = true; awakeSince_ = in.now; }
@@ -54,19 +67,26 @@ public:
             if (in.clockNeeded && in.timeValid && !clockAsked_) return Action::Clock; // Until clockSent().
             // A Station with an address gets the time from the internet within seconds; an access point not.
             const bool clockWait = in.clockNeeded && in.address && awake < NoNetworkMs;
-            const bool done = (!clockWait && (in.state == UploadState::Off || in.state == UploadState::Empty ||
-                                              (in.state == UploadState::Unknown && awake >= UnknownMs) ||
-                                              (in.state == UploadState::Pending && !in.address && awake >= NoNetworkMs))) ||
-                              awake >= MaxQuietMs;
+            const bool scanWait = writtenAwake_ && uint32_t(in.now - writtenAt_) < ScanWaitMs;
+            const bool noNetwork = in.state == UploadState::Pending && !in.address && awake >= NoNetworkMs;
+            const bool done = (!clockWait && !scanWait &&
+                               (in.state == UploadState::Off || in.state == UploadState::Empty ||
+                                (in.state == UploadState::Unknown && awake >= UnknownMs) || noNetwork)) ||
+                              awake >= (in.transferring ? MaxTransferMs : MaxQuietMs);
             if (!done) return Action::None;
-            quiet_ = false;
+            quiet_ = writtenAwake_ = false;
+            retryMs_ = noNetwork ? (retryMs_ >= MaxRetryMs / 2 ? MaxRetryMs : retryMs_ * 2) : RetryMs;
             return Action::Sleep;
         }
         default: return Action::None;
         }
     }
     void clockSent() { clockAsked_ = true; } // The link took the Clock request: once per wake.
-    void user() { quiet_ = false; } // A key on the module's menu or power: the user's module from now on.
+    // A key on the module's menu or power: the user's module from now on.
+    void user() {
+        quiet_ = false;
+        retryMs_ = RetryMs;
+    }
     bool quiet() const { return quiet_; }
 
 private:
@@ -76,8 +96,8 @@ private:
         awakeSeen_ = clockAsked_ = false;
         return Action::Wake;
     }
-    bool started_ = false, quiet_ = false, awakeSeen_ = false, clockAsked_ = false;
+    bool started_ = false, quiet_ = false, awakeSeen_ = false, clockAsked_ = false, writtenAwake_ = false;
     UploadState known_ = UploadState::Unknown;
-    uint32_t seen_ = 0, wokenAt_ = 0, awakeSince_ = 0;
+    uint32_t seen_ = 0, wokenAt_ = 0, awakeSince_ = 0, writtenAt_ = 0, retryMs_ = RetryMs;
 };
 } // namespace openosc::companion

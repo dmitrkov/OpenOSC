@@ -30,26 +30,90 @@ void test_a_lower_highest_number_resets_the_kind() {
     TEST_ASSERT_TRUE(numbers.begin(3, 2));
     TEST_ASSERT_EQUAL(2, numbers.sent[3]);
 }
-void test_the_oldest_file_above_the_last_sent_goes_first() {
-    Pick pick;
-    pick.consider(5, "SES00009.CSV", 9, 100);
-    pick.consider(5, "SES00006.CSV", 6, 200);
-    pick.consider(5, "SES00005.CSV", 5, 300); // Sent already.
-    pick.consider(5, "SES00007.CSV", 7, 400);
-    TEST_ASSERT_TRUE(pick.found());
-    TEST_ASSERT_EQUAL(6, pick.number);
-    TEST_ASSERT_EQUAL_STRING("SES00006.CSV", pick.name);
-    TEST_ASSERT_EQUAL(200, pick.size);
-    Pick none;
+// The oldest files above the last one sent, up to Picks::Capacity in order: after a file goes, the next one
+// without reading the folder again.
+void test_the_oldest_files_above_the_last_sent_go_first() {
+    Picks picks;
+    picks.consider(5, "SES00009.CSV", 9, 100);
+    picks.consider(5, "SES00006.CSV", 6, 200);
+    picks.consider(5, "SES00005.CSV", 5, 300); // Sent already.
+    picks.consider(5, "SES00007.CSV", 7, 400);
+    TEST_ASSERT_TRUE(picks.found());
+    TEST_ASSERT_EQUAL(6, picks.front().number);
+    TEST_ASSERT_EQUAL_STRING("SES00006.CSV", picks.front().name);
+    TEST_ASSERT_EQUAL(200, picks.front().size);
+    picks.pop();
+    TEST_ASSERT_EQUAL(7, picks.front().number);
+    picks.pop();
+    TEST_ASSERT_EQUAL(9, picks.front().number);
+    picks.pop();
+    TEST_ASSERT_FALSE(picks.found());
+    Picks none;
     none.consider(9, "SES00009.CSV", 9, 1);
     TEST_ASSERT_FALSE(none.found());
+}
+void test_more_files_than_kept_keep_the_oldest() {
+    Picks picks;
+    char name[16];
+    for (uint32_t n = 30; n > 0; --n) {
+        std::snprintf(name, sizeof name, "SCR%05lu.PNG", (unsigned long)n);
+        picks.consider(0, name, n, n);
+    }
+    for (uint32_t n = 1; n <= Picks::Capacity; ++n) {
+        TEST_ASSERT_EQUAL(n, picks.front().number);
+        picks.pop();
+    }
+    TEST_ASSERT_FALSE(picks.found()); // Read the folder again for the rest.
+}
+// A folder's entries: the highest number of each kind's prefix (any extension, .TMP), the files sent.
+void test_a_survey_of_a_folder() {
+    Numbers numbers;
+    numbers.begin(1, 4); // SES: up to 4 sent.
+    numbers.begin(2, 9); // DMM: up to 9 sent.
+    Survey survey;
+    const char *folder = openosc::storage::Layout::Logs;
+    survey.entry(folder, "SES00003.CSV", 10, false, numbers);
+    survey.entry(folder, "SES00006.CSV", 20, false, numbers);
+    survey.entry(folder, "SES00008.TMP", 30, false, numbers);  // Being written: counted, not sent.
+    survey.entry(folder, "DMM00010.CSV", 40, false, numbers);
+    survey.entry(folder, "DMM00011.TXT", 50, false, numbers);  // Another extension: counted.
+    survey.entry(folder, "SES00099", 60, true, numbers);       // A folder.
+    TEST_ASSERT_EQUAL(8, survey.highest[1]);
+    TEST_ASSERT_EQUAL(11, survey.highest[2]);
+    TEST_ASSERT_EQUAL(6, survey.picks[1].front().number);
+    TEST_ASSERT_EQUAL(10, survey.picks[2].front().number);
+    TEST_ASSERT_FALSE(survey.picks[0].found()); // Not this folder.
+    Survey captures;
+    captures.entry(openosc::storage::Layout::Captures, "CAP00005.RAW", 1, false, numbers);
+    captures.entry(openosc::storage::Layout::Captures, "CAP00006.CSV.GZ", 2, false, numbers);
+    TEST_ASSERT_EQUAL(6, captures.highest[3]);
+    TEST_ASSERT_EQUAL(6, captures.picks[3].front().number); // The raw capture is not sent.
+}
+// A file one destination took, kept over the module's sleep: the other destination only (no duplicate).
+void test_a_file_delivered_to_one_destination() {
+    Delivery delivery;
+    TEST_ASSERT_EQUAL(0, delivery.start(0x01000007));
+    delivery.done(0);
+    TEST_ASSERT_EQUAL(1, delivery.start(0x01000007)); // The same file again.
+    TEST_ASSERT_EQUAL(0, delivery.start(0x01000008)); // The next one.
+}
+// The instrument busy (a recording, its own browser): pauses growing to five minutes.
+void test_the_pause_for_a_busy_instrument_grows() {
+    BusyPause pause;
+    TEST_ASSERT_EQUAL(5000, pause.next());
+    TEST_ASSERT_EQUAL(10000, pause.next());
+    for (int i = 0; i < 20; ++i) pause.next();
+    TEST_ASSERT_EQUAL(300000, pause.next());
+    pause.clear();
+    TEST_ASSERT_EQUAL(5000, pause.next());
 }
 void test_answers_that_wait_and_answers_that_skip() {
     TEST_ASSERT_EQUAL(int(Outcome::Sent), int(classify(200)));
     TEST_ASSERT_EQUAL(int(Outcome::Sent), int(classify(204)));
-    for (int status : {0, -1, 408, 429, 500, 502, 503})
+    // A redirect is the URL's fault, not the file's: it waits for a corrected URL instead of losing files.
+    for (int status : {0, -1, 301, 302, 308, 408, 429, 500, 502, 503})
         TEST_ASSERT_EQUAL_MESSAGE(int(Outcome::Retry), int(classify(status)), std::to_string(status).c_str());
-    for (int status : {301, 400, 401, 403, 404, 413})
+    for (int status : {400, 401, 403, 404, 413})
         TEST_ASSERT_EQUAL_MESSAGE(int(Outcome::Skip), int(classify(status)), std::to_string(status).c_str());
 }
 // Three attempts 30 s apart; then the file waits for the next connection to the network.
@@ -133,7 +197,11 @@ int main() {
     UNITY_BEGIN();
     RUN_TEST(test_the_first_look_takes_the_highest_number);
     RUN_TEST(test_a_lower_highest_number_resets_the_kind);
-    RUN_TEST(test_the_oldest_file_above_the_last_sent_goes_first);
+    RUN_TEST(test_the_oldest_files_above_the_last_sent_go_first);
+    RUN_TEST(test_more_files_than_kept_keep_the_oldest);
+    RUN_TEST(test_a_survey_of_a_folder);
+    RUN_TEST(test_a_file_delivered_to_one_destination);
+    RUN_TEST(test_the_pause_for_a_busy_instrument_grows);
     RUN_TEST(test_answers_that_wait_and_answers_that_skip);
     RUN_TEST(test_three_attempts_then_wait_for_the_network);
     RUN_TEST(test_the_size_limit);

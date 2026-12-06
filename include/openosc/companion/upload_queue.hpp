@@ -30,25 +30,88 @@ struct Numbers {
     void forget() { known = 0; }
 };
 
-// The oldest file of a kind above the last one sent.
 struct Pick {
     uint32_t number = 0, size = 0;
     char name[40]{};
-    void consider(uint32_t after, const char *candidate, uint32_t candidateNumber, uint32_t candidateSize) {
-        if (candidateNumber <= after || (number && candidateNumber >= number) || std::strlen(candidate) >= sizeof name) return;
-        number = candidateNumber;
-        size = candidateSize;
-        std::strcpy(name, candidate);
+};
+// The oldest files of a kind above the last one sent, up to Capacity in order: after one goes, the next
+// without reading the folder again over the instrument link.
+class Picks {
+public:
+    static constexpr unsigned Capacity = 8;
+    void consider(uint32_t after, const char *name, uint32_t number, uint32_t size) {
+        if (number <= after || std::strlen(name) >= sizeof Pick::name) return;
+        unsigned at = count_;
+        while (at && items_[at - 1].number > number) --at;
+        if (at == Capacity) return;
+        const unsigned last = count_ < Capacity ? count_ : Capacity - 1;
+        for (unsigned i = last; i > at; --i) items_[i] = items_[i - 1];
+        items_[at] = {number, size, {}};
+        std::strcpy(items_[at].name, name);
+        if (count_ < Capacity) ++count_;
     }
-    bool found() const { return number != 0; }
+    bool found() const { return count_ != 0; }
+    const Pick &front() const { return items_[0]; }
+    void pop() {
+        if (!count_) return;
+        for (unsigned i = 1; i < count_; ++i) items_[i - 1] = items_[i];
+        --count_;
+    }
+private:
+    Pick items_[Capacity]{};
+    unsigned count_ = 0;
 };
 
-// An HTTP answer (0 or less: none, the network or a timeout). 408 and 429 (Telegram's rate limit) and 5xx
-// wait for the network; any other answer outside 2xx will not change: the file is skipped and shown.
+// One look at a folder: per kind, the highest number of its prefix (any extension, a .TMP being written)
+// and the files to send.
+struct Survey {
+    uint32_t highest[UploadKindCount]{};
+    Picks picks[UploadKindCount]{};
+    void entry(const char *folder, const char *name, uint32_t size, bool directory, const Numbers &numbers) {
+        if (directory) return;
+        const unsigned sent = uploadKind(folder, name);
+        for (unsigned k = 0; k < UploadKindCount; ++k) {
+            if (std::strcmp(UploadKinds[k].folder, folder)) continue;
+            const uint32_t number = storage::fileNumber(name, UploadKinds[k].prefix);
+            if (number > highest[k]) highest[k] = number;
+            if (sent == k) picks[k].consider(numbers.sent[k], name, number, size);
+        }
+    }
+};
+
+// The destinations that took the file being sent, kept over the module's sleep: a file Telegram took is
+// not sent there again while a webhook still fails.
+struct Delivery {
+    uint32_t id = 0; // Kind << 24 | number.
+    uint8_t delivered = 0;
+    uint8_t start(uint32_t file) {
+        if (file != id) { id = file; delivered = 0; }
+        return delivered;
+    }
+    void done(unsigned destination) { delivered |= uint8_t(1u << destination); }
+};
+
+// Pauses while the instrument cannot give the file (a recording, its own browser): from 5 s, doubling to 5 min.
+class BusyPause {
+public:
+    uint32_t next() {
+        const uint32_t pause = pause_;
+        pause_ = pause_ >= Max / 2 ? Max : pause_ * 2;
+        return pause;
+    }
+    void clear() { pause_ = First; }
+private:
+    static constexpr uint32_t First = 5000, Max = 300000;
+    uint32_t pause_ = First;
+};
+
+// An HTTP answer (0 or less: none, the network or a timeout). 408 and 429 (Telegram's rate limit), 5xx and
+// a redirect (the URL's fault, not the file's) wait; any other answer outside 2xx will not change: the
+// file is skipped and shown.
 enum class Outcome : uint8_t { Sent, Retry, Skip };
 inline Outcome classify(int status) {
     if (status >= 200 && status < 300) return Outcome::Sent;
-    if (status <= 0 || status == 408 || status == 429 || status >= 500) return Outcome::Retry;
+    if (status <= 0 || (status >= 300 && status < 400) || status == 408 || status == 429 || status >= 500) return Outcome::Retry;
     return Outcome::Skip;
 }
 

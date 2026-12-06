@@ -94,8 +94,9 @@ esp_err_t list(httpd_req_t *req, Session &session) {
 
 esp_err_t download(httpd_req_t *req, Session &session) {
     uint32_t left = 0;
-    const auto opened = session.download(left);
-    if (opened == Status::Io) return ESP_FAIL;
+    bool malformed = false;
+    const auto opened = session.download(left, malformed);
+    if (malformed) return ESP_FAIL;
     if (opened != Status::Ok) return error(req, opened);
     httpd_resp_set_type(req, "application/octet-stream");
     while (left) {

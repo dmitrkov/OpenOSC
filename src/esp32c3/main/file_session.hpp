@@ -8,8 +8,12 @@ namespace openosc::companion {
 // one open folder or file), Close sent at the end. Shared by the web page's Files and the uploader (fork #29).
 class FileSession {
 public:
-    FileSession(FileMailbox &mailbox, TickType_t wait) : mailbox_(mailbox), claimed_(mailbox.claim(wait)) {
-        if (claimed_) mailbox_.active(true);
+    // keepAwake: the module's idle timer counts the session as use (the web page's Files).
+    FileSession(FileMailbox &mailbox, TickType_t wait, bool keepAwake = true)
+        : mailbox_(mailbox), claimed_(mailbox.claim(wait)), keepAwake_(keepAwake) {
+        if (!claimed_) return;
+        mailbox_.active(true);
+        if (keepAwake_) mailbox_.keepAwake(true);
     }
     ~FileSession() {
         if (!claimed_) return;
@@ -18,6 +22,7 @@ public:
             mailbox_.call(files::Operation::Close, nullptr, 0, reply);
         }
         mailbox_.active(false);
+        if (keepAwake_) mailbox_.keepAwake(false);
         mailbox_.release();
     }
     FileSession(const FileSession &) = delete;
@@ -73,11 +78,14 @@ public:
         entry.name[length] = '\0';
         return files::Status::Ok;
     }
-    // The file of path 0 opened for reading: its size.
-    files::Status download(uint32_t &size) {
+    // The file of path 0 opened for reading: its size. `malformed`: an answer of the wrong size (as against
+    // the instrument's own Io, a storage error).
+    files::Status download(uint32_t &size, bool &malformed) {
+        malformed = false;
         const auto result = call(files::Operation::Download);
         if (result != files::Status::Ok) return result;
-        if (reply_.size != 6) return files::Status::Io;
+        malformed = reply_.size != 6;
+        if (malformed) return files::Status::Io;
         size = get32(reply_.data + 2);
         return files::Status::Ok;
     }
@@ -94,7 +102,7 @@ public:
 
 private:
     FileMailbox &mailbox_;
-    const bool claimed_;
+    const bool claimed_, keepAwake_;
     Frame reply_{};
     bool answered_ = false;
 };
