@@ -656,6 +656,7 @@
         "msg_storage_error_settings_may_not_save": "Помилка накопичувача: налаштування можуть не зберегтися",
         "msg_storage_full_settings_will_not_save": "Накопичувач заповнений: налаштування не збережуться",
         "msg_saved_at_power_off": "Збережеться при вимкненні",
+        "msg_saves_when_settings_closes": "Збережеться після закриття меню",
         "msg_reference_needs_a_completed_frame": "Для еталона потрібен завершений кадр",
         "msg_xy_needs_ch1_ch2_enabled_and_visible": "Для XY потрібні ввімкнені й видимі CH1 і CH2",
         "msg_reference_needs_a_visible_y_t_channel": "Для еталона потрібен видимий канал Y-T",

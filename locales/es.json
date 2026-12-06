@@ -762,6 +762,7 @@
         "msg_storage_error_settings_may_not_save": "Error de almacenamiento: los ajustes podrían no guardarse",
         "msg_storage_full_settings_will_not_save": "Almacenamiento lleno: los ajustes no se guardarán",
         "msg_saved_at_power_off": "Se guarda al apagar",
+        "msg_saves_when_settings_closes": "Se guarda al cerrar el menú",
         "msg_reference_needs_a_completed_frame": "La referencia requiere una trama completa",
         "msg_xy_needs_ch1_ch2_enabled_and_visible": "XY requiere CH1 + CH2 activos y visibles",
         "msg_reference_needs_a_visible_y_t_channel": "La referencia requiere un canal Y-T visible",

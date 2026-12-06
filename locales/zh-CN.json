@@ -503,6 +503,7 @@
         "msg_storage_error_settings_may_not_save": "存储错误：设置可能无法保存",
         "msg_storage_full_settings_will_not_save": "存储已满：设置不会保存",
         "msg_saved_at_power_off": "关机时保存",
+        "msg_saves_when_settings_closes": "关闭菜单时保存",
         "msg_reference_needs_a_completed_frame": "参考波形需要完整帧",
         "msg_xy_needs_ch1_ch2_enabled_and_visible": "XY 需要 CH1 和 CH2 均开启且可见",
         "msg_reference_needs_a_visible_y_t_channel": "参考波形需要可见的 Y-T 通道",

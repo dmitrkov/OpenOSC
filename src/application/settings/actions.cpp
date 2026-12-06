@@ -48,7 +48,7 @@ void ApplicationController::settingsAction(ui::SettingsAction action, uint32_t n
         confirmOperation(ui::Confirmation(tr(TextId::MsgUseFactoryZero),tr(TextId::MsgDisableHardwareSoftware),tr(TextId::MsgSavedZeroValuesAreKept)),&ApplicationController::disableZero);
         break;
     case ui::SettingsAction::ReloadPreferences: {
-        const bool discarded = saves_.settingsPending() || saves_.themePending();
+        const bool discarded = saves_.pending();
         if (!preferences_.load()) {
             view_.notify(Tooltip::Critical, preferences_.error(), now);
             break;

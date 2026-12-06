@@ -626,6 +626,7 @@
         "msg_storage_error_settings_may_not_save": "Ошибка накопителя: настройки могут не сохраниться",
         "msg_storage_full_settings_will_not_save": "Накопитель заполнен: настройки не сохранятся",
         "msg_saved_at_power_off": "Сохранится при выключении",
+        "msg_saves_when_settings_closes": "Сохранится после закрытия меню",
         "msg_reference_needs_a_completed_frame": "Для опорного нужен завершённый кадр",
         "msg_xy_needs_ch1_ch2_enabled_and_visible": "Для XY нужны включённые и видимые CH1 и CH2",
         "msg_reference_needs_a_visible_y_t_channel": "Для опорного нужен видимый канал Y-T",

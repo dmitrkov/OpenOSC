@@ -610,6 +610,7 @@
         "msg_storage_error_settings_may_not_save": "Storage error: settings may not save",
         "msg_storage_full_settings_will_not_save": "Storage full: settings will not save",
         "msg_saved_at_power_off": "Saved at power-off",
+        "msg_saves_when_settings_closes": "Saves when Settings closes",
         "msg_reference_needs_a_completed_frame": "Reference needs a completed frame",
         "msg_xy_needs_ch1_ch2_enabled_and_visible": "XY needs CH1 + CH2 enabled and visible",
         "msg_reference_needs_a_visible_y_t_channel": "Reference needs a visible Y-T channel",

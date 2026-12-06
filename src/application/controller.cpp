@@ -486,7 +486,7 @@ void ApplicationController::store(uint32_t now) {
     if (fs_.service(now, unused)) stalls_.mark(StallLog::Save); // A cache flush happened: a NOR erase in this pass.
     followGeneratorOutput(now); // A confirmed OUTP ON just before a save is in it.
     // The power-off save's volume while changes wait (UI only): every minute, at once when they start or Settings opens.
-    const bool pending = saves_.settingsPending() && uiReady_ && !shutdownSequence_.active(); // The sequence reports its own save.
+    const bool pending = saves_.pending() && uiReady_ && !shutdownSequence_.active(); // The sequence reports its own save.
     const char *before = saveProblem_;
     const bool opened = state_.settingsOpen && !saveSettingsOpen_, closed = !state_.settingsOpen && saveSettingsOpen_;
     // fork #18: not only at power-off, so a reset or a flat battery keeps the session's changes. When
@@ -494,7 +494,7 @@ void ApplicationController::store(uint32_t now) {
     // device (`unused`: its stall, up to ~0.7 s, goes unseen), no remote session or upload runs and no
     // recording, DMM log or session or CSV file streams (the stall would cost them a reading). Unchanged
     // bytes are not written.
-    const bool waiting = (saves_.settingsPending() || saves_.themePending()) && uiReady_ && !shutdownSequence_.active();
+    const bool waiting = saves_.pending() && uiReady_ && !shutdownSequence_.active();
     if (!waiting) saveTiming_.clear();
     else if (!saveTiming_.waiting()) saveTiming_.changed(now); // Changes that wait from boot or the UI's start.
     if (closed) saveTiming_.closed();
@@ -534,9 +534,9 @@ void ApplicationController::showSettings() {
     }
     char saved[96];
     i18n::format<TextId::SettingsSavedTo>(saved, sizeof saved, storage::Layout::SettingsFile);
-    saveShownPending_ = saves_.settingsPending();
-    const char* status = preferences_.error() ? preferences_.error() : !saves_.settingsPending() ? saved
-                       : saveProblem_ ? saveProblem_ : tr(TextId::MsgSavedAtPowerOff);
+    saveShownPending_ = saves_.pending(); // A theme still to write is not "saved" either.
+    const char* status = preferences_.error() ? preferences_.error() : !saves_.pending() ? saved
+                       : saveProblem_ ? saveProblem_ : tr(TextId::MsgSavesWhenSettingsCloses);
     view_.settings(settingsMenu_, settingsRows(), navigator_, status);
 }
 }
