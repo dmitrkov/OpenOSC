@@ -12,6 +12,7 @@ struct DeviceInfo {
     bool storageReady = false;
     unsigned storageResult = 0, layoutResult = 0;
     const char *norError = nullptr;
+    bool unprotected = false; // Mounted without the NOR journal: a cut can tear a block (fork #25).
 };
 namespace ui {
 class SettingsView {

@@ -38,9 +38,12 @@ void SettingsView::information(const SettingsMenu &menu, const DeviceInfo &info)
         i18n::format<TextId::StorageFree>(value, sizeof value, i18n::Integer(long(info.freeBytes / 1024)));
     }
     text(value, 12, 128);
+    int y = 152;
     if (info.layoutResult) {
         i18n::format<TextId::StorageLayoutFailed>(value, sizeof value, i18n::Integer(info.layoutResult));
-        text(value, 12, 152);
+        text(value, 12, y);
+        y += 24;
     }
+    if (info.unprotected) text(tr(TextId::StorageNotProtected), 12, y, 280, 14);
 }
 } // namespace openosc::ui

@@ -83,7 +83,8 @@ void ApplicationController::settingsAction(ui::SettingsAction action, uint32_t n
         fs_.refreshFree();
         settingsInfo_ = {nor_.geometry().jedecId, nor_.geometry().capacity, fs_.freeBytes(),
                          fs_.mounted(), unsigned(fs_.result()), unsigned(fs_.layoutResult()),
-                         fs_.result() == FR_NOT_READY ? nor_.error() : nullptr};
+                         fs_.result() == FR_NOT_READY ? nor_.error() : nullptr,
+                         fs_.mounted() && fs_.device().unprotected()};
         break;
     case ui::SettingsAction::Recovery: recoveryFromSettings(now); break;
     case ui::SettingsAction::Restart: confirmShutdown(ShutdownAction::Restart); break;

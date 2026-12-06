@@ -341,6 +341,7 @@
         "storage_fat_mounted": "FAT: Mounted",
         "storage_mount_failed": "FAT mount failed ({code})",
         "storage_layout_failed": "Cannot prepare folders ({code})",
+        "storage_not_protected": "Not protected: FORMAT in Recovery",
         "storage_free_failed": "Cannot read free space ({code})",
         "storage_full": "Storage full",
         "storage_free": "Free: {size} KiB",
