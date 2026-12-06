@@ -42,7 +42,7 @@ enum class Result : uint8_t { Ok, Invalid, Failed, Sleeping, NoSavedNetwork, Dev
 enum class Mode : uint8_t { Off, Station, AccessPoint };
 enum Flag : uint8_t { Connected = 1, Ble = 2, Tcp = 4, Scanning = 8, TimeValid = 16, Joining = 32, WifiSettings = 64, FileRequest = 128 };
 enum StatusRequest : uint8_t { UserActivity = 1, IncludeDevelopment = 2, ReadoutUnprotected = 4, IncludeScpiSession = 8,
-                               IncludeSignalLevels = 0x10, IncludeWifiSettings = 128 };
+                               IncludeSignalLevels = 0x10, IncludeUpload = 0x20, IncludeWifiSettings = 128 };
 // The upper bits of the network count are only sent to instruments that request them.
 // ScpiSession asks the instrument to exchange SCPI data with the module.
 enum StatusDetails : uint8_t { NetworkCountMask = 0x0f, HasSignalLevels = 0x10, ScpiSession = 0x20,
@@ -68,6 +68,17 @@ inline uint8_t idleWith(uint8_t current, uint8_t minutes, uint8_t awakeCharging)
     return uint8_t((minutes == UINT8_MAX ? idleMinutes(current) : minutes) | flag);
 }
 inline bool awakeWhileCharging(bool external, uint8_t idle) { return external && (idle & IdleAwakeCharging); }
+// Status data[3] is the idle byte. Asked with IncludeUpload (fork #29), a module that sends files puts its
+// upload state in the two bits the idle byte never has; an older module leaves them 0 (Unknown): it
+// neither sends files nor stores IdleAwakeCharging.
+inline constexpr uint8_t UploadStateMask = 0x60;
+enum class UploadState : uint8_t { Unknown, Off, Empty, Pending }; // Empty, Pending: on, with no file or files to send.
+inline uint8_t withUploadState(uint8_t idle, UploadState state) {
+    return uint8_t((idle & ~UploadStateMask) | (uint8_t(state) << 5 & UploadStateMask));
+}
+inline UploadState uploadState(uint8_t wire) { return UploadState((wire & UploadStateMask) >> 5); }
+inline uint8_t idleOf(uint8_t wire) { return uint8_t(wire & ~UploadStateMask); }
+inline bool uploadEnabled(UploadState state) { return state == UploadState::Empty || state == UploadState::Pending; }
 
 struct Frame {
     uint8_t sequence = 0;

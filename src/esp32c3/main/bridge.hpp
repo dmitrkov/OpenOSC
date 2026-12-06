@@ -5,6 +5,7 @@
 #include <atomic>
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
+#include "mutex_lock.hpp"
 
 namespace openosc::companion {
 // Wireless transports share one SCPI byte stream. Replacing the owner invalidates queued bytes.
@@ -128,13 +129,7 @@ private:
             response.size = uint8_t(response.size + got);
         }
     }
-    class Lock {
-    public:
-        explicit Lock(SemaphoreHandle_t mutex) : mutex_(mutex) { xSemaphoreTake(mutex_, portMAX_DELAY); }
-        ~Lock() { xSemaphoreGive(mutex_); }
-    private:
-        SemaphoreHandle_t mutex_;
-    };
+    using Lock = MutexLock;
     template <size_t Capacity> class Queue {
     public:
         void clear() { head_ = count_ = 0; }

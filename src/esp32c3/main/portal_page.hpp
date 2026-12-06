@@ -5,6 +5,7 @@
 #include "ota/web_page.hpp"
 #include "scpi_trusted_hosts.hpp"
 #include "signal_page.hpp"
+#include "uploader.hpp"
 #include "web_layout.hpp"
 
 namespace openosc::companion::web {
@@ -99,6 +100,22 @@ inline constexpr char RelayForm[] = R"html(
 <button name="enabled" value="1">Save and enable</button>
 </form>
 )html";
+// Sending new files (fork #29). Secrets are never shown back: an empty field keeps the saved one.
+inline constexpr char UploadFormStart[] = R"html(
+<form class="row" method="post" action="/upload">
+<div class="fields">
+<label>Send new files <select name="enabled">)html";
+inline constexpr char UploadForm[] = R"html(
+<label>Telegram bot token <input name="telegram_token" type="password" autocomplete="new-password" maxlength="63" placeholder="Keep saved"></label>
+<label>Telegram chat ID <input name="chat_id" maxlength="39" placeholder="Keep saved"></label>
+<label>Webhook URL <input name="webhook_url" type="password" autocomplete="new-password" maxlength="191" placeholder="Keep saved"></label>
+<label>Webhook token (Bearer) <input name="webhook_token" type="password" autocomplete="new-password" maxlength="127" placeholder="Keep saved"></label>
+<label><input name="clear_telegram" type="checkbox" value="1"> Remove Telegram</label>
+<label><input name="clear_webhook" type="checkbox" value="1"> Remove webhook</label>
+</div>
+<button>Save sending</button>
+</form>
+)html";
 inline constexpr char DevelopmentEnd[] = R"html(
 </select></label></div>
 <button>Apply Development Mode</button>
@@ -140,6 +157,55 @@ inline esp_err_t relayAccess(httpd_req_t *req, bool enabled, bool connected) {
     return enabled ? httpd_resp_sendstr_chunk(req, "<form class=\"row\" method=\"post\" action=\"/remote\"><button name=\"enabled\" value=\"0\">Disable internet access</button></form>") : ESP_OK;
 }
 
+// Text from a server's answer or a file name, escaped for HTML.
+inline esp_err_t escapedText(httpd_req_t *req, const char *text) {
+    char out[4 * sizeof Uploader::Report::text + 8];
+    size_t at = 0;
+    for (const char *p = text; *p && at + 8 < sizeof out; ++p) {
+        const char *entity = *p == '<' ? "&lt;" : *p == '>' ? "&gt;" : *p == '&' ? "&amp;" : *p == '"' ? "&quot;" : nullptr;
+        if (entity) { std::memcpy(out + at, entity, std::strlen(entity)); at += std::strlen(entity); }
+        else out[at++] = *p;
+    }
+    out[at] = '\0';
+    return httpd_resp_sendstr_chunk(req, out);
+}
+inline esp_err_t fileUpload(httpd_req_t *req, const Uploader::View &view) {
+    static constexpr const char *States[] = {"", "Off.", "All files sent.", "Files waiting to be sent."};
+    char line[160];
+    std::snprintf(line, sizeof line, "%s Telegram: %s. Webhook: %s. Limit %lu KB.%s%s",
+                  view.enabled ? States[unsigned(view.state) & 3] : "Off.", view.telegram ? "set" : "not set",
+                  view.webhook ? "set" : "not set", (unsigned long)view.limitKb,
+                  view.enabled && !view.online ? " Needs Station mode with a network." : "",
+                  view.stalled ? " Waiting for the next connection after three failed attempts." : "");
+    if (httpd_resp_sendstr_chunk(req, "<div class=\"row\"><h3>Send new files</h3><p class=\"hint\">Screenshots, DMM sessions and "
+                                      "logs and Scope CSV, to a Telegram bot and a webhook. ") != ESP_OK ||
+        httpd_resp_sendstr_chunk(req, line) != ESP_OK) return ESP_FAIL;
+    const auto report = [&](const char *what, const Uploader::Report &r) {
+        if (!*r.file) return ESP_OK;
+        char head[96];
+        std::snprintf(head, sizeof head, "<br>%s: ", what);
+        if (httpd_resp_sendstr_chunk(req, head) != ESP_OK || escapedText(req, r.file) != ESP_OK) return ESP_FAIL;
+        std::snprintf(head, sizeof head, " (%s", r.destination);
+        if (httpd_resp_sendstr_chunk(req, head) != ESP_OK) return ESP_FAIL;
+        if (r.status) {
+            std::snprintf(head, sizeof head, ", HTTP %d", r.status);
+            if (httpd_resp_sendstr_chunk(req, head) != ESP_OK) return ESP_FAIL;
+        }
+        if (*r.text && (httpd_resp_sendstr_chunk(req, ": ") != ESP_OK || escapedText(req, r.text) != ESP_OK)) return ESP_FAIL;
+        return httpd_resp_sendstr_chunk(req, ")");
+    };
+    if (report("Last sent", view.sent) != ESP_OK || report("Last skipped", view.skipped) != ESP_OK ||
+        report("Last failure, waiting", view.failed) != ESP_OK || httpd_resp_sendstr_chunk(req, "</p></div>") != ESP_OK)
+        return ESP_FAIL;
+    // The form shows what is saved: saving it for a new token changes nothing else.
+    std::snprintf(line, sizeof line,
+                  "</select></label>\n<label>Size limit, KB <input name=\"limit_kb\" type=\"number\" min=\"1\" max=\"10240\" "
+                  "value=\"%lu\" required></label>", (unsigned long)view.limitKb);
+    if (httpd_resp_sendstr_chunk(req, UploadFormStart) != ESP_OK || option(req, 1, view.enabled, "On") != ESP_OK ||
+        option(req, 0, !view.enabled, "Off") != ESP_OK || httpd_resp_sendstr_chunk(req, line) != ESP_OK)
+        return ESP_FAIL;
+    return httpd_resp_sendstr_chunk(req, UploadForm);
+}
 inline esp_err_t trustedScpiHosts(httpd_req_t *req, const char *hosts) {
     char field[176];
     const int size = std::snprintf(field, sizeof field,
@@ -157,7 +223,7 @@ inline esp_err_t trustedScpiHosts(httpd_req_t *req, const char *hosts) {
 
 inline esp_err_t settings(httpd_req_t *req, uint8_t power, const SignalSnapshot::Reading &signal, bool development,
                           bool developmentEnabled, bool swdReady, bool swdFailed, bool relayEnabled, bool relayConnected,
-                          const char *scpiHosts) {
+                          const char *scpiHosts, const Uploader::View &upload) {
     wifi_mode_t mode = WIFI_MODE_NULL;
     esp_wifi_get_mode(&mode);
     if (begin(req) != ESP_OK || httpd_resp_sendstr_chunk(req, SettingsStart) != ESP_OK ||
@@ -171,7 +237,7 @@ inline esp_err_t settings(httpd_req_t *req, uint8_t power, const SignalSnapshot:
     if (httpd_resp_sendstr_chunk(req, PowerEnd) != ESP_OK || httpd_resp_sendstr_chunk(req, SignalRow) != ESP_OK ||
         httpd_resp_sendstr_chunk(req, SettingsRest) != ESP_OK ||
         trustedScpiHosts(req, scpiHosts) != ESP_OK ||
-        relayAccess(req, relayEnabled, relayConnected) != ESP_OK ||
+        relayAccess(req, relayEnabled, relayConnected) != ESP_OK || fileUpload(req, upload) != ESP_OK ||
         (development && developmentMode(req, developmentEnabled) != ESP_OK)) return ESP_FAIL;
     if (developmentEnabled &&
         (httpd_resp_sendstr_chunk(req, SwdStart) != ESP_OK ||

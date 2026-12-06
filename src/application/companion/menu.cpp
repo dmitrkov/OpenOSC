@@ -6,6 +6,8 @@
 #include "openosc/application/bode_csv_file.hpp"
 #include "openosc/application/controller.hpp"
 #include "openosc/companion/quick_wifi.hpp"
+#include "openosc/companion/upload_wake.hpp"
+#include "openosc/storage/numbered_files.hpp"
 #include "openosc/ui/components/qr_code.hpp"
 #include "openosc/ui/editors/keyboard.hpp"
 #include "openosc/ui/components/wifi_keys.hpp"
@@ -79,7 +81,8 @@ public:
         case Wifi: case Idle: return PropertyKind::Choice;
         case TxPower: return link().status().wifiPower ? PropertyKind::Choice : PropertyKind::Info;
         case Development: return link().status().developmentAvailable ? PropertyKind::Toggle : PropertyKind::Info;
-        case Tcp: case Ble: case AwakeCharging: return PropertyKind::Toggle;
+        case Tcp: case Ble: return PropertyKind::Toggle;
+        case AwakeCharging: return storesAwakeCharging() ? PropertyKind::Toggle : PropertyKind::Info;
         case WirelessSwd: case Networks: case Sync: return PropertyKind::Action;
         default: return PropertyKind::Info;
         }
@@ -140,6 +143,10 @@ public:
                 if (!status.developmentAvailable) i18n::copy(out, size, TextId::CompanionUpdateEsp);
                 else PropertyList::value(row, out, size);
                 break;
+            case AwakeCharging:
+                if (!storesAwakeCharging()) i18n::copy(out, size, TextId::CompanionUpdateEsp);
+                else PropertyList::value(row, out, size);
+                break;
             case Pin:
                 if (status.flags & Flag::Ble) std::snprintf(out, size, "%06lu", (unsigned long)status.pin);
                 break;
@@ -153,7 +160,7 @@ public:
         if (item == TxPower) return link().status().wifiPower ? companion::WifiPowerCount : 0;
         if (item == Development) return link().status().developmentAvailable ? 2 : 0;
         return item == Wifi ? std::size(WifiModes) : item == Idle ? std::size(companion::IdleMinutes)
-            : item == Tcp || item == Ble || item == AwakeCharging ? 2 : 0;
+            : item == Tcp || item == Ble || (item == AwakeCharging && storesAwakeCharging()) ? 2 : 0;
     }
     unsigned option(unsigned row) const override {
         const auto &status = link().status();
@@ -203,6 +210,8 @@ public:
         idleSentAt_ = now | 1; // Never 0: 0 means nothing sent.
         return true;
     }
+    // A module that reports its upload state (fork #29) stores IdleAwakeCharging; an older one refuses it.
+    static bool storesAwakeCharging() { return link().status().upload != companion::UploadState::Unknown; }
     void clearPassword() { keyboard.clear(); }
     ui::Keyboard keyboard; // The Wi-Fi password as typed (Page::Password).
     static Link &link() { return companion::link(); }
@@ -223,6 +232,7 @@ CompanionRows &rows() {
     static auto *menu = new (storage) CompanionRows;
     return *menu;
 }
+companion::UploadWake uploadWake; // Woken to send files (fork #29).
 }
 
 void ApplicationController::openCompanion() {
@@ -231,6 +241,7 @@ void ApplicationController::openCompanion() {
     menu.clearPassword();
     menu.now = Board::milliseconds();
     menu.rendered = companion::link().revision();
+    uploadWake.user(); // In front of the user now: no longer put back to sleep after sending.
     state_.settingsOpen = false;
     openPanel(Panel::Companion, menu);
 }
@@ -241,6 +252,7 @@ void ApplicationController::companionKeys(uint32_t keys, uint32_t now) {
     if (!keys) return;
     auto &link = companion::link();
     link.activity();
+    uploadWake.user();
     auto &menu = rows();
     if (menu.page == Page::Password) { // The keyboard: arrows move, MENU types, F1 layer, F2 delete, F3 connect, F4 back.
         auto &keyboard = menu.keyboard;
@@ -387,6 +399,7 @@ bool ApplicationController::quickWifi(uint32_t keys, uint32_t now) {
     auto &link = companion::link();
     const auto state = link.state();
     link.activity();
+    uploadWake.user();
     if (keys & Keypad::F1) {
         if (state != Link::State::Starting && state != Link::State::Stopping) companionPower(now); // "...": inert.
     } else if (state == Link::State::On) {
@@ -409,6 +422,22 @@ void ApplicationController::serviceCompanion(uint32_t now, scpi::Engine &engine)
     // module's idle timer starts from zero when the charger goes.
     if (link.state() == companion::Link::State::On && companion::awakeWhileCharging(battery_.state().external, link.status().idle))
         link.activity();
+    if (uiReady_ && shutdown_ == Shutdown::None && !recoveryPending_) {
+        using Phase = companion::UploadWake::Phase;
+        using State = companion::Link::State;
+        const auto state = link.state();
+        const auto phase = state == State::Off || state == State::Unavailable ? Phase::Asleep
+                         : state == State::Starting ? Phase::Waking : state == State::On ? Phase::Awake : Phase::Other;
+        const auto &status = link.status();
+        const auto action = uploadWake.poll({now, phase, status.upload, storage::publishedCount(),
+                                             status.mode == Mode::Station && status.ip != 0, battery_.state().companionLow,
+                                             !link.time(now), bool(status.flags & Flag::TimeValid),
+                                             status.scpiSession || status.signals.apClients != 0,
+                                             bool(status.flags & Flag::FileRequest)});
+        if (action == companion::UploadWake::Action::Wake) link.start(true);
+        else if (action == companion::UploadWake::Action::Sleep) link.stop();
+        else if (action == companion::UploadWake::Action::Clock && link.request(Command::Clock)) uploadWake.clockSent();
+    }
     if (panel_ != Panel::Companion && !link.needsService(now)) return;
     const bool storageReady = uiReady_ && fs_.mounted() && shutdown_ == Shutdown::None && !recoveryPending_;
     // No writer of a .TMP runs while the web may delete or download one (fork #19).

@@ -3,16 +3,24 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
+#include "mutex_lock.hpp"
 #include <algorithm>
 #include <atomic>
 
 namespace openosc::companion {
-// The HTTP server is the sole requester. The UART loop only exchanges queued frames.
+// One requester at a time (the HTTP server's Files, the uploader of fork #29), each for a whole session:
+// the instrument keeps one open folder or file for the link. The UART loop only exchanges queued frames.
 class FileMailbox {
 public:
-    FileMailbox() : mutex_(xSemaphoreCreateMutexStatic(&storage_)) {}
+    FileMailbox() : mutex_(xSemaphoreCreateMutexStatic(&storage_)), session_(xSemaphoreCreateMutexStatic(&sessionStorage_)) {}
+    bool claim(TickType_t wait) { return xSemaphoreTake(session_, wait) == pdTRUE; }
+    void release() { xSemaphoreGive(session_); }
+    // A session in progress: the status asks the instrument to serve file requests (Flag::FileRequest).
     bool active() const { return active_.load(); }
     void active(bool value) { active_ = value; }
+    // A session that keeps the module awake: the web page's Files, not the uploader (which has busy()).
+    bool keepsAwake() const { return awake_.load(); }
+    void keepAwake(bool value) { awake_ = value; }
     void online(bool value) { online_ = value; }
     bool call(files::Operation op, const uint8_t *data, unsigned size, Frame &reply) {
         if (!online_ || (op != files::Operation::Write && size > files::Chunk)) return false;
@@ -74,16 +82,10 @@ private:
         queuedAt_ = xTaskGetTickCount();
         pending_ = true;
     }
-    class Lock {
-    public:
-        explicit Lock(SemaphoreHandle_t mutex) : mutex_(mutex) { xSemaphoreTake(mutex_, portMAX_DELAY); }
-        ~Lock() { xSemaphoreGive(mutex_); }
-    private:
-        SemaphoreHandle_t mutex_;
-    };
-    StaticSemaphore_t storage_{};
-    SemaphoreHandle_t mutex_;
-    std::atomic<bool> online_{false}, active_{false};
+    using Lock = MutexLock;
+    StaticSemaphore_t storage_{}, sessionStorage_{};
+    SemaphoreHandle_t mutex_, session_;
+    std::atomic<bool> online_{false}, active_{false}, awake_{false};
     Frame request_{}, reply_{};
     const uint8_t *next_ = nullptr;
     unsigned remaining_ = 0;

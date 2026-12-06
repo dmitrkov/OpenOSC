@@ -69,16 +69,17 @@ bool Link::captureWaitStarved(uint32_t now) const {
     return busBlocked_ && uint32_t(now - blockedAt_) >= CaptureWaitMs && workDue(now);
 }
 
-bool Link::start() {
-    if (!begin()) return false;
+bool Link::start(bool quiet) {
+    if (!begin(quiet)) return false;
     recovery_ = {};
     return true;
 }
-bool Link::begin() {
+bool Link::begin(bool quiet) {
     if (state_ != State::Off && state_ != State::Unavailable && state_ != State::Debug) return false;
     if (state_ == State::Debug && deadline_) return false;
     state_ = State::Starting;
-    notice_ = TextId::MsgWakingTheCompanion;
+    quiet_ = quiet;
+    notice_ = quiet ? TextId::Count : TextId::MsgWakingTheCompanion;
     status_ = {};
     networkCount_ = 0;
     loadingNetworks_ = noNetwork_ = false;
@@ -225,7 +226,8 @@ void Link::accept(const Frame &frame, uint32_t now, InstrumentUsb &usb) {
     case Command::Status: {
         if (frame.size < NetworkNameOffset || frame.data[1] > uint8_t(Mode::AccessPoint)) return;
         Status next{};
-        next.mode = Mode(frame.data[1]); next.flags = frame.data[2]; next.idle = frame.data[3];
+        next.mode = Mode(frame.data[1]); next.flags = frame.data[2]; next.idle = idleOf(frame.data[3]);
+        next.upload = frame.command == Command::Status ? uploadState(frame.data[3]) : status_.upload; // Hello: not asked.
         next.networks = frame.data[4] & NetworkCountMask;
         next.scpiSession = frame.data[4] & ScpiSession;
         next.developmentAvailable = frame.data[4] & DevelopmentAvailable;
@@ -254,7 +256,7 @@ void Link::accept(const Frame &frame, uint32_t now, InstrumentUsb &usb) {
         if (frame.size - offset > SsidBytes) return;
         std::memcpy(next.ssid, frame.data + offset, frame.size - offset);
         if (((next.flags ^ status_.flags) & ~Flag::FileRequest) || next.mode != status_.mode || next.ip != status_.ip ||
-            next.idle != status_.idle || next.networks != status_.networks || next.wifiPower != status_.wifiPower ||
+            next.idle != status_.idle || next.upload != status_.upload || next.networks != status_.networks || next.wifiPower != status_.wifiPower ||
             next.developmentAvailable != status_.developmentAvailable || next.developmentEnabled != status_.developmentEnabled ||
             std::strcmp(next.ssid, status_.ssid) || std::strcmp(next.apPassword, status_.apPassword)) ++revision_;
         status_ = next;
@@ -448,7 +450,7 @@ void Link::expire(uint32_t now, InstrumentUsb &usb) {
 // and drops the request unsent; the wake pulse and Hello go at Baud, and Link agrees the speed again.
 void Link::restart(InstrumentUsb &usb) {
     finish(usb, State::Off);
-    begin();
+    begin(quiet_); // A module woken to send files (fork #29) stays without the "Waking" notice.
 }
 // The next request carries the reject flag, which ends the module's session (its client sees the
 // connection close and can connect again); the engine drops what it had for that session.
@@ -538,7 +540,7 @@ void Link::pollWire(uint32_t now, bool busWindow, InstrumentUsb &usb, scpi::Engi
         launch(queued_.command, queued_.data, queued_.size, now); queuedCommand_ = false;
         std::memset(queued_.data, 0, sizeof queued_.data);
     } else if (int32_t(now - statusAt_) >= 0) {
-        const uint8_t flags = (touched_ ? UserActivity : 0) | IncludeDevelopment | IncludeScpiSession | IncludeSignalLevels |
+        const uint8_t flags = (touched_ ? UserActivity : 0) | IncludeDevelopment | IncludeScpiSession | IncludeSignalLevels | IncludeUpload |
                               (Uart::debugAllowed() ? ReadoutUnprotected : 0) |
                               ((status_.flags & Flag::WifiSettings) ? IncludeWifiSettings : 0);
         launch(Command::Status, &flags, 1, now); statusAt_ = now + 550; touched_ = false;

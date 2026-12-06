@@ -3,32 +3,11 @@
 #include "openosc/storage/directories.hpp"
 #include "openosc/storage/fat_write.hpp"
 #include "openosc/storage/layout.hpp"
+#include "openosc/storage/numbered_files.hpp"
 #include "openosc/update/crc32.hpp"
 #include <cstdio>
 
 namespace openosc {
-uint32_t ScreenshotWriter::number(const char* name) {
-    const auto upper = [](char c) { return c >= 'a' && c <= 'z' ? char(c - 'a' + 'A') : c; };
-    if (upper(name[0]) != 'S' || upper(name[1]) != 'C' || upper(name[2]) != 'R') return 0;
-    uint32_t value = 0;
-    for (unsigned i = 3; i < 8; ++i) {
-        if (name[i] < '0' || name[i] > '9') return 0;
-        value = value * 10 + uint32_t(name[i] - '0');
-    }
-    return name[8] == '.' || name[8] == '-' ? value : 0;
-}
-bool ScreenshotWriter::highestNumber(uint32_t& highest) {
-    DIR directory{};
-    if (f_opendir(&directory, storage::Layout::Screenshots) != FR_OK) return false;
-    FILINFO info{};
-    FRESULT result;
-    while ((result = f_readdir(&directory, &info)) == FR_OK && info.fname[0]) {
-        if (info.fattrib & AM_DIR) continue;
-        const uint32_t value = number(info.fname);
-        if (value > highest) highest = value;
-    }
-    return f_closedir(&directory) == FR_OK && result == FR_OK;
-}
 bool ScreenshotWriter::fail(const char* message) {
     image_.cancel();
     if (open_) {
@@ -51,8 +30,8 @@ bool ScreenshotWriter::start(const uint16_t* frame, scope::AcquisitionArena &are
     // Start after the highest numbered entry when there is room. Include the pixel CRC in the
     // filename to distinguish new content under a reused sequence number on FAT without a clock (#105).
     uint32_t highest = 0;
-    if (!highestNumber(highest)) return fail(tr(TextId::MsgCannotCheckScreenshotName));
-    constexpr uint32_t LastId = 99999;
+    if (!storage::highestFileNumber(storage::Layout::Screenshots, "SCR", highest)) return fail(tr(TextId::MsgCannotCheckScreenshotName));
+    constexpr uint32_t LastId = storage::LastFileNumber;
     if (highest < LastId && nextId_ <= highest) nextId_ = highest + 1;
     const unsigned long crc = Crc32::compute(frame, BmpImage::PixelBytes);
     for (uint32_t attempt = 0; attempt < LastId; ++attempt) {
@@ -99,6 +78,7 @@ void ScreenshotWriter::service() {
         fail(tr(TextId::MsgScreenshotFinalizeFailed));
         return;
     }
+    storage::published(final_); // The Wireless Module may send it (fork #29).
     complete_ = true;
 }
 }

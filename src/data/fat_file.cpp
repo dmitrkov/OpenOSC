@@ -1,6 +1,7 @@
 #include "openosc/data/fat_file.hpp"
 #include "openosc/storage/directories.hpp"
 #include "openosc/storage/layout.hpp"
+#include "openosc/storage/numbered_files.hpp"
 #include "openosc/data/status.hpp"
 #include "openosc/platform/board.hpp"
 #include <climits>
@@ -49,11 +50,16 @@ bool FatDataFile::begin(const char *directory, const char *prefix, const char *e
         return fail(DataStatus::NoSpace);
     if (storage::ensureDirectory(directory) != FR_OK) // The branch again if it went missing after the mount.
         return fail(DataStatus::IoError);
-    FILINFO info{};
-    for (unsigned n = 1; n <= 99999; ++n) {
+    // After the highest number in the folder (fork #29), any extension and .TMP counted; past the last
+    // number, the first free one from 1.
+    uint32_t highest = 0;
+    if (!storage::highestFileNumber(directory, prefix, highest))
+        return fail(DataStatus::IoError);
+    for (uint32_t attempt = 0; attempt < storage::LastFileNumber; ++attempt) {
+        const auto n = unsigned((highest + attempt) % storage::LastFileNumber + 1);
         std::snprintf(final_, sizeof final_, "%s/%s%05u.%s", directory, prefix, n, extension);
         std::snprintf(temporary_, sizeof temporary_, "%s/%s%05u.TMP", directory, prefix, n);
-        const auto exists = f_stat(final_, &info);
+        const auto exists = f_stat(final_, nullptr); // No FILINFO: the folder scan above has its own.
         if (exists == FR_OK)
             continue;
         if (exists != FR_NO_FILE)
@@ -153,6 +159,7 @@ DataStatus FatDataFile::commitStep() {
     }
     staged_ = false;
     status_ = DataStatus::Ok;
+    storage::published(final_); // The Wireless Module may send it (fork #29).
     return status_;
 }
 bool FatDataFile::commit() {

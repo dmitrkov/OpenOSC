@@ -17,11 +17,8 @@ public:
     unsigned percent() const { return complete_ ? 100 : image_.rows()*99/BmpImage::Height; }
     const char* error() const { return error_; }
     const char* path() const { return final_; }
-    // Read the sequence prefix of a filename in the screenshot namespace, or return 0.
-    static uint32_t number(const char* name);
 private:
     bool fail(const char* message);
-    bool highestNumber(uint32_t& highest); // Over the screenshot folder; false: it cannot be read.
     Filesystem& fs_;
     screenshot::PngEncoder image_;
     FIL file_{};

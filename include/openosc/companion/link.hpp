@@ -17,12 +17,13 @@ public:
     struct Status {
         Mode mode = Mode::Off;
         uint8_t flags = 0, idle = 0, networks = 0, wifiPower = 0;
+        UploadState upload = UploadState::Unknown; // Unknown: an older module (fork #29).
         bool developmentAvailable = false, developmentEnabled = false, scpiSession = false;
         uint32_t ip = 0, pin = 0;
         SignalLevels signals;
         char ssid[SsidBytes + 1]{}, apPassword[PasswordBytes + 1]{};
     };
-    bool start();
+    bool start(bool quiet = false); // quiet: no "Waking" notice (woken to send files, fork #29).
     bool stop(bool releaseForRestart = false);
     bool request(Command command, const uint8_t *data = nullptr, size_t size = 0);
     bool set(Command command, uint8_t value) { return request(command, &value, 1); }
@@ -67,7 +68,7 @@ private:
     bool exchangeDue(uint32_t now) const;
     bool fileDue(uint32_t now) const;
     bool workDue(uint32_t now) const;
-    bool begin();
+    bool begin(bool quiet = false);
     void restart(InstrumentUsb &usb);
     void pollWire(uint32_t now, bool busWindow, InstrumentUsb &usb, scpi::Engine &engine);
     bool clockDue(uint32_t now) const { return utc_ && uint32_t(now - utcAt_) >= 3600000u; }
@@ -101,6 +102,7 @@ private:
     Command pending_{}, stopCommand_ = Command::Sleep;
     i18n::TextId notice_ = i18n::TextId::Count; // Count: no notice.
     uint32_t deadline_ = 0, blockedAt_ = 0, statusAt_ = 0, exchangeAt_ = 0, utc_ = 0, utcAt_ = 0;
+    bool quiet_ = false; // The last wake without the "Waking" notice (fork #29): its restart is quiet too.
     unsigned revision_ = 0, outputSize_ = 0, networkCount_ = 0;
     uint8_t sequence_ = 0, session_ = 0, inputSize_ = 0, inputAt_ = 0;
     uint8_t ceiling_ = PreferredSpeed; // The Speeds[] index the next Link asks for at most.
