@@ -636,6 +636,14 @@ int main(int argc, char **argv) {
         keyboard.nextLayer();
         view.passwordKeyboard(keyboard, "A network with a rather long name");
         shot(display);
+        // The widest characters: the last ones typed must stay in view, not clipped at the frame's end.
+        begin("wifi-keyboard-wide");
+        keyboard.clear();
+        keyboard.nextLayer();  // ABC
+        keyboard.move(1, 0);   // W
+        for (int i = 0; i < 30; ++i) keyboard.add();
+        view.passwordKeyboard(keyboard, "Net");
+        shot(display);
         // Connect phone: the access point's join code with its password, the web admin in Station, no module.
         begin("connect-phone-ap");
         char code[192];

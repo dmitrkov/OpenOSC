@@ -9,6 +9,7 @@ inline constexpr unsigned Baud = 500000;
 inline constexpr unsigned StopBits = 2, CharacterBits = 1 + 8 + StopBits;
 inline constexpr unsigned Payload = 112, Stream = Payload - 3, Networks = 8;
 inline constexpr unsigned SsidBytes = 32, PasswordBytes = 63;
+inline constexpr unsigned MinPasswordBytes = 8; // A WPA2 passphrase: 8 to PasswordBytes characters.
 inline constexpr unsigned ApNameBytes = sizeof("OpenOSC-XXXXXX") - 1;
 inline constexpr char DefaultApPassword[] = "12345678";
 inline constexpr unsigned LegacyApPasswordBytes = 12, LegacyApPasswordOffset = 13;

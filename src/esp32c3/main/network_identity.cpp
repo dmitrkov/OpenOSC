@@ -11,7 +11,7 @@ bool networkName(char (&name)[ApNameBytes + 1]) {
 }
 bool validApPassword(const char *password) {
     const auto size = std::strlen(password);
-    if (size < 8 || size > PasswordBytes) return false;
+    if (size < MinPasswordBytes || size > PasswordBytes) return false;
     for (const char *ch = password; *ch; ++ch)
         if (*ch < ' ' || *ch > '~') return false;
     return true;

@@ -413,6 +413,9 @@ void ApplicationController::onKeys(const KeyEvents& events, uint32_t now) {
         if (selectMode(target, now) == ModeChange::Refused) view_.notify(Tooltip::Critical, tr(TextId::MsgCannotSwitchMeasurementHardware),now);
         return;
     }
+#if defined(__arm__)
+    if ((events.longPress & Keypad::Menu) && companionTyping()) return; // MENU types: a long hold must not lose the text.
+#endif
     if ((events.longPress & Keypad::Menu) && !state_.settingsOpen) {
         if (!cancelAuto(now)) return;
         panel_ = Panel::None;

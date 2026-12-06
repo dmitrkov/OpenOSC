@@ -1,4 +1,5 @@
 #pragma once
+#include "openosc/companion/protocol.hpp"
 #include <cstdint>
 #include <cstring>
 
@@ -9,7 +10,7 @@ namespace openosc::ui {
 class Keyboard {
 public:
     enum class Layer : uint8_t { Lower, Upper, Symbols, Count };
-    static constexpr unsigned Columns = 10, Rows = 4, Keys = Columns * Rows, Capacity = 63;
+    static constexpr unsigned Columns = 10, Rows = 4, Keys = Columns * Rows, Capacity = companion::PasswordBytes;
 
     char key(unsigned index) const { return Layers[unsigned(layer_)][index % Keys]; }
     unsigned selected() const { return selected_; }

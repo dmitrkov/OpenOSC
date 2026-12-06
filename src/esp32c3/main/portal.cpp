@@ -146,7 +146,7 @@ esp_err_t Portal::serve(httpd_req_t *req) {
         command.action = PortalRequest::Action::Join;
         valid = field(form, "ssid", command.ssid, sizeof command.ssid) && *command.ssid &&
                 field(form, "password", command.password, sizeof command.password) &&
-                (!*command.password || std::strlen(command.password) >= 8);
+                (!*command.password || std::strlen(command.password) >= MinPasswordBytes);
     } else if (!std::strcmp(req->uri, "/services")) {
         command.action = PortalRequest::Action::Services;
         valid = number(form, "tcp", a, UINT8_MAX) && (a <= 1 || a == UINT8_MAX) &&

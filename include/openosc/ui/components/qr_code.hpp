@@ -10,7 +10,7 @@ namespace openosc::ui {
 class QrCode {
 public:
     static constexpr int MaxVersion = 7; // 45 modules: 154 bytes at the lowest error correction.
-    static constexpr int Quiet = 2;      // Light modules around the code (the object is white itself).
+    static constexpr int Quiet = 4;      // Light modules around the code, as ISO/IEC 18004 asks (the object is white itself).
     static constexpr size_t Bytes = ((MaxVersion * 4 + 17) * (MaxVersion * 4 + 17) + 7) / 8 + 1;
     // The code for `text`; false (and no code) when it is empty or too long.
     bool encode(const char *text);

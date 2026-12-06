@@ -165,6 +165,8 @@ private:
     void openCompanion();
     void companionKeys(uint32_t keys, uint32_t now);
     void showCompanion(); // The Wireless Module panel's page on show: rows, keyboard or Connect phone.
+    void companionSoftKeys(ui::SoftKeys &keys) const; // F1-F3 of the password keyboard; other pages: as given.
+    bool companionTyping() const; // The password keyboard is in front: MENU types, its hold does nothing.
     void serviceCompanion(uint32_t now, scpi::Engine &engine);
     bool companionPower(uint32_t now); // Wake the companion or put it to sleep; refused: its notice shown.
     // The quick Wi-Fi keys (fork #6) on a panel's rows, as refreshSoftKeys last showed them (quickWifi_).

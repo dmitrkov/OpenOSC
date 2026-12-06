@@ -15,6 +15,7 @@
 #include "openosc/usb/instrument_usb.hpp"
 #include <algorithm>
 #include <cstdio>
+#include <cstring>
 #include <iterator>
 #include <new>
 
@@ -37,6 +38,10 @@ void signalValue(int8_t dbm, char *out, size_t size) {
     using T = TextId;
     static constexpr T names[] = {T::Count, T::CompanionSignalGood, T::CompanionSignalFair, T::CompanionSignalWeak};
     i18n::format<T::CompanionSignalValue>(out, size, i18n::Integer(dbm), tr(names[unsigned(quality)]));
+}
+
+void ipv4(uint32_t ip, char *out, size_t size) {
+    std::snprintf(out, size, "%u.%u.%u.%u", unsigned(ip >> 24), unsigned(ip >> 16 & 255), unsigned(ip >> 8 & 255), unsigned(ip & 255));
 }
 
 class CompanionRows final : public ui::PropertyList {
@@ -123,8 +128,7 @@ public:
             switch (item) {
             case Network: std::snprintf(out, size, "%s", status.ssid); break;
             case Address:
-                if (status.ip) std::snprintf(out, size, "%u.%u.%u.%u", unsigned(status.ip >> 24),
-                    unsigned(status.ip >> 16 & 255), unsigned(status.ip >> 8 & 255), unsigned(status.ip & 255));
+                if (status.ip) ipv4(status.ip, out, size);
                 else i18n::copy(out, size, status.flags & Flag::Joining ? TextId::CompanionConnecting : TextId::CompanionOffline);
                 break;
             case ApPassword: std::snprintf(out, size, "%s", status.apPassword); break;
@@ -190,6 +194,7 @@ public:
     uint32_t now = 0;
     Page page = Page::Main;
     unsigned chosenNetwork = 0;
+    char chosenSsid[companion::SsidBytes + 1]{}; // A new scan may put another network at chosenNetwork.
     unsigned rendered = 0;
 
 private:
@@ -226,7 +231,14 @@ void ApplicationController::companionKeys(uint32_t keys, uint32_t now) {
             menu.page = Page::Scan;
             navigator_.reset(menu.chosenNetwork + 1);
         } else if (keys & Keypad::F3) {
-            if (keyboard.length() < 8) view_.notify(Tooltip::Unavailable, tr(TextId::MsgUseAtLeast8Characters), now);
+            const auto *network = link.network(menu.chosenNetwork);
+            if (!network || std::strcmp(network->ssid, menu.chosenSsid)) { // The list changed: choose again.
+                menu.clearPassword();
+                menu.page = Page::Scan;
+                navigator_.reset();
+                view_.notify(Tooltip::Unavailable, tr(TextId::MsgSelectANetwork), now);
+            } else if (keyboard.length() < companion::MinPasswordBytes)
+                view_.notify(Tooltip::Unavailable, tr(TextId::MsgUseAtLeast8Characters), now);
             else if (link.join(menu.chosenNetwork, keyboard.text())) {
                 menu.clearPassword();
                 menu.page = Page::Main;
@@ -279,6 +291,7 @@ void ApplicationController::companionKeys(uint32_t keys, uint32_t now) {
             if (!row) accepted = link.request(Command::Scan);
             else if (const auto *network = link.network(row - 1)) {
                 menu.chosenNetwork = row - 1;
+                std::snprintf(menu.chosenSsid, sizeof menu.chosenSsid, "%s", network->ssid);
                 if (network->secure) {
                     menu.clearPassword(); menu.page = Page::Password; navigator_.reset();
                 } else {
@@ -291,6 +304,16 @@ void ApplicationController::companionKeys(uint32_t keys, uint32_t now) {
     } else if (result == Outcome::Refused) view_.notify(Tooltip::Unavailable, tr(TextId::MsgCompanionCommandUnavailable), now);
     showCompanion();
 }
+void ApplicationController::companionSoftKeys(ui::SoftKeys &keys) const {
+    if (!companionTyping()) return;
+    const auto &keyboard = rows().keyboard;
+    keys.keys[0] = {keyboard.nextLayerName(), "", true};
+    keys.keys[1] = {TextId::CompanionDeleteLast, "", keyboard.length() != 0};
+    keys.keys[2] = {TextId::CompanionConnect, "", true};
+}
+bool ApplicationController::companionTyping() const {
+    return panel_ == Panel::Companion && rows().page == CompanionRows::Page::Password;
+}
 void ApplicationController::showCompanion() {
     using Page = CompanionRows::Page;
     auto &menu = rows();
@@ -298,17 +321,14 @@ void ApplicationController::showCompanion() {
     const auto &status = link.status();
     const bool on = link.state() == Link::State::On;
     if (menu.page == Page::Password) {
-        const auto *network = link.network(menu.chosenNetwork);
-        view_.passwordKeyboard(menu.keyboard, network ? network->ssid : "");
+        view_.passwordKeyboard(menu.keyboard, menu.chosenSsid);
         return;
     }
     if (menu.page == Page::Phone) {
         // Access point: the code joins the module's own network. Station with an address: it opens the
         // web admin on a phone in the same network.
         char code[192] = "", address[24] = "";
-        if (on && status.ip)
-            std::snprintf(address, sizeof address, "%u.%u.%u.%u", unsigned(status.ip >> 24), unsigned(status.ip >> 16 & 255),
-                          unsigned(status.ip >> 8 & 255), unsigned(status.ip & 255));
+        if (on && status.ip) ipv4(status.ip, address, sizeof address);
         const bool accessPoint = on && status.mode == Mode::AccessPoint;
         if (accessPoint) ui::QrCode::wifi(code, sizeof code, status.ssid, status.apPassword);
         else if (on && status.mode == Mode::Station && status.ip) std::snprintf(code, sizeof code, "http://%s/", address);
