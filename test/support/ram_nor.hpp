@@ -17,6 +17,7 @@ struct RamNor {
     std::vector<uint8_t> bytes = std::vector<uint8_t>(Capacity, 0xff);
     int operationsLeft = -1; // -1: no cut.
     bool torn = false, cut = false; // cut: the power went (the operation that met it is the torn one).
+    bool silent = false; // The chip does not answer: its start and every operation fail (the bus, not the data).
     unsigned erases = 0, operations = 0;
     uint32_t eraseMs = 0; // How long the driver measures an erase to take (its hook's `ms`).
     // True: the operation runs whole. False: the power is cut; `half` then says whether it runs half.
@@ -38,6 +39,7 @@ inline RamNor nor;
 
 namespace openosc {
 bool NorFlash::initialize() {
+    if (test::nor.silent) return fail("NOR NOT RESPONDING");
     geometry_ = {0xef4018, test::RamNor::Capacity, 256, 4096, true, false};
     error_ = nullptr;
     return true;
@@ -46,16 +48,19 @@ bool NorFlash::fail(const char* message) { error_ = message; return false; }
 bool NorFlash::ready(uint32_t) { return true; }
 bool NorFlash::restoreLegacyAddressing() { return true; }
 bool NorFlash::read(uint32_t address, void* data, size_t size) {
+    if (test::nor.silent) return fail("NOR NOT RESPONDING");
     if (address > geometry_.capacity || size > geometry_.capacity - address) return fail("NOR READ OUT OF RANGE");
     std::memcpy(data, &test::nor.bytes[address], size);
     return true;
 }
 bool NorFlash::matches(uint32_t address, const uint8_t* data, uint32_t size, bool& identical) {
+    if (test::nor.silent) return fail("NOR NOT RESPONDING");
     if (address > geometry_.capacity || size > geometry_.capacity - address) return fail("NOR READ OUT OF RANGE");
     identical = !std::memcmp(&test::nor.bytes[address], data, size);
     return true;
 }
 bool NorFlash::eraseSector(uint32_t address) {
+    if (test::nor.silent) return fail("NOR NOT RESPONDING");
     if ((address & 4095) || address >= geometry_.capacity) return fail("NOR ERASE OUT OF RANGE");
     bool half;
     const bool whole = test::nor.operation(half);
@@ -65,6 +70,7 @@ bool NorFlash::eraseSector(uint32_t address) {
     return whole || fail("NOR POWER CUT");
 }
 bool NorFlash::programPage(uint32_t address, const uint8_t* data, uint16_t size) {
+    if (test::nor.silent) return fail("NOR NOT RESPONDING");
     if ((address & 255) + size > 256 || address >= geometry_.capacity || !data || !size)
         return fail("NOR PROGRAM OUT OF RANGE");
     bool half;
