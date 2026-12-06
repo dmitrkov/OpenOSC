@@ -158,6 +158,15 @@ void test_charge_skips_the_false_reading_with_hold_before_the_function() {
     amps(s, " 9.910", 1100 * Ms);
     TEST_ASSERT_DOUBLE_WITHIN(1e-9, 0, s.charge().coulombs());
 }
+// Readings before an expiry are stale (an activation, a resume): the chip's switch, if any, was not seen,
+// so the first reading after it is no range change to judge.
+void test_expire_forgets_the_range() {
+    Session s;
+    volts(s, "2.2000", 0);
+    s.expire(10000 * Ms);
+    volts(s, " 4.500", 10100 * Ms);
+    TEST_ASSERT_DOUBLE_WITHIN(1e-9, 4.5, s.live().primary.si);
+}
 // The high-voltage warning follows live(): 22 V DC stepping to 45 V gives a false 230 V first (the old
 // digits at the 250 V range's scale), above the 60 V threshold; it must not flash the warning.
 void test_voltage_warning_ignores_the_false_reading() {
@@ -186,6 +195,7 @@ int main(int, char **) {
     RUN_TEST(test_charge_skips_the_false_reading);
     RUN_TEST(test_charge_skips_the_false_reading_under_hold);
     RUN_TEST(test_charge_skips_the_false_reading_with_hold_before_the_function);
+    RUN_TEST(test_expire_forgets_the_range);
     RUN_TEST(test_voltage_warning_ignores_the_false_reading);
     return UNITY_END();
 }

@@ -163,8 +163,9 @@ public:
     bool held() const { return userHold_ || latest_.packetHold; }
     bool userHeld() const { return userHold_; }
     DataStatus status(uint64_t nowUs, uint64_t staleAfterUs) const;
-    // Readings before nowUs are stale (an activation, a resume): the charge's run ends there too.
-    void expire(uint64_t nowUs) { freshFromUs_ = nowUs; charge_.interrupt(); settle_.forget(); }
+    // Readings before nowUs are stale (an activation, a resume): the charge's run ends there too, and the
+    // ranges the settles know go (a range change in the gap was not seen).
+    void expire(uint64_t nowUs) { freshFromUs_ = nowUs; charge_.interrupt(); settle_.forget(); rangeSettle_.clear(); }
     // The last packet as decoded: its function, range, HOLD and REL flags for the commands, and the
     // raw stream (log, serial output). Settling readings (OverloadSettle, RangeSettle) are here too.
     const Result &latest() const { return latest_; }
