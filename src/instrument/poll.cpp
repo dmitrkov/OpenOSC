@@ -86,11 +86,15 @@ void DataAccess::poll(uint32_t now) {
             if (meter_.accept(packet, sizeof packet, timeUs_, dmm_.functionPending(meter_.latest()))) {
                 reportMeterStatus(meter_.latest().primary.status);
                 const auto &live = meter_.live();
-                // The DMM log keeps the raw packets (a temperature as converted in live(), so not a dropped one).
-                if (logger_.active()) logger_.append(live.primary.quantity == Quantity::Temperature ? live : meter_.latest(), meter_.userHeld());
-                // The session log takes only a reading that passed the range and overload settling: a dropped
-                // packet leaves live() at the reading before.
-                if (live.sequence == meter_.latest().sequence) session_.observe(live, meterFunction(), thermocoupleType());
+                // A reading that passed the range and overload settling: a dropped packet leaves live() at the
+                // reading before.
+                const bool passed = live.sequence == meter_.latest().sequence;
+                // The DMM log keeps the raw packets; a temperature only as converted in live(), so not a dropped
+                // one (live() would repeat the reading before).
+                const bool temperature = live.primary.quantity == Quantity::Temperature;
+                if (logger_.active() && (passed || !temperature)) logger_.append(temperature ? live : meter_.latest(), meter_.userHeld());
+                // The session log takes only a reading that passed.
+                if (passed) session_.observe(live, meterFunction(), thermocoupleType());
             }
         }
         meter_.service(timeUs_); // The hold mode's countdown and freshness, with or without packets.
