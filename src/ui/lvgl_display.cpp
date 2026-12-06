@@ -1,5 +1,6 @@
 #include "openosc/ui/lvgl_display.hpp"
 #include "openosc/platform/board.hpp"
+#include "openosc/display/boot_splash.hpp"
 #include "openosc/display/display.hpp"
 #include "openosc/platform/power.hpp"
 #include "openosc/platform/cooperative_service.hpp"
@@ -40,12 +41,12 @@ extern "C" void openosc_dma2d_reset(void) {
     resetRenderer();
     shareBus();
 }
-bool LvglDisplay::showBootSplash(bool inherited, boot_splash::Style style) {
+bool LvglDisplay::showBootSplash(bool inherited) {
     if (!inherited) {
         if (!Display{}.initialize(true)) return false;
     } else {
         // The second stage still owns buffer 0. Draw the complete screen in buffer 1 first.
-        boot_splash::draw(boot_splash::valid(style) ? style : boot_splash::choose(), framebuffers[1]);
+        boot_splash::draw(framebuffers[1]);
         ltdc.show(framebuffers[1], false);
         const auto since = Board::milliseconds();
         while (ltdc.reloading()) {
