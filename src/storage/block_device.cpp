@@ -28,11 +28,13 @@ bool BlockDevice::initialize() {
     cacheValid_ = dirty_ = failedFlush_ = protectedFormat_ = false;
     fatBegin_ = fatEnd_ = 0;
     visibleBytes_ = nor_.geometry().capacity;
+    norWear = &wear_; // The journal's own erases (a replay) count too.
     blocked_ = !journal_.open(scratch_);
     if (blocked_) return false;
     if (journal_.active()) {
         visibleBytes_ = BlockJournal::StockDiskBytes;
         sectorSize_ = BlockJournal::BlockBytes;
+        wear_.open(); // The room past the volume is free on the protected one; not counting is no error.
         return true;
     }
     if (!nor_.read(0, scratch_, 512)) return false;
@@ -114,7 +116,18 @@ bool BlockDevice::setOwner(MediaOwner owner) {
     owner_ = owner;
     return true;
 }
+bool BlockDevice::wear(NorWear::Summary& summary) {
+    if (owner_ != MediaOwner::Local || !wear_.counting() || !flush()) return false;
+    cacheValid_ = false; // scratch_ counts now.
+    return wear_.summary(scratch_, summary);
+}
+void BlockDevice::serviceWear() {
+    if (owner_ != MediaOwner::Local || dirty_ || !wear_.due()) return;
+    cacheValid_ = false;
+    wear_.fold(scratch_);
+}
 bool BlockDevice::service(uint32_t now, bool idle) {
+    if (idle) serviceWear(); // Nothing dirty to flush: the counter's fold, rarely, in the same quiet.
     if (!idle || !dirty_ || owner_ != MediaOwner::Local) return false;
     const bool fat = cached_ + 4096 > fatBegin_ && cached_ < fatEnd_; // The block holds part of a FAT copy.
     const uint32_t pulse = fat ? FatPulseMs : PulseMs;

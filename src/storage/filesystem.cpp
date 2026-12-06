@@ -20,6 +20,7 @@ bool Filesystem::unmount() {
     if (result_ != FR_OK) return false;
     result_ = f_mount(nullptr, "", 0);
     if (result_ == FR_OK) mounted_ = false;
+    disk_.keepWear(); // The erase counts in RAM to the NOR (fork #27): a power-off or handoff follows.
     return result_ == FR_OK;
 }
 bool Filesystem::prepareDirectories(storage::DirectorySet directories) {

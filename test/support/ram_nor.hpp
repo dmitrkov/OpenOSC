@@ -7,6 +7,7 @@
 // a test.
 #include "openosc/platform/watchdog.hpp"
 #include "openosc/storage/nor_flash.hpp"
+#include "openosc/storage/nor_wear.hpp"
 #include <cstring>
 #include <vector>
 
@@ -58,9 +59,9 @@ bool NorFlash::eraseSector(uint32_t address) {
     bool half;
     const bool whole = test::nor.operation(half);
     if (whole || half) std::memset(&test::nor.bytes[address], 0xff, whole ? 4096 : 2048);
-    if (!whole) return fail("NOR POWER CUT");
-    ++test::nor.erases;
-    return true;
+    if (whole) ++test::nor.erases;
+    if (norWear && !test::nor.cut) norWear->erased(address, 0, whole); // As nor_io.cpp; no counter at a cut.
+    return whole || fail("NOR POWER CUT");
 }
 bool NorFlash::programPage(uint32_t address, const uint8_t* data, uint16_t size) {
     if ((address & 255) + size > 256 || address >= geometry_.capacity || !data || !size)
