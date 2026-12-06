@@ -420,6 +420,7 @@
         "msg_development_mode_keeps_power_on": "开发模式保持供电",
         "msg_use_at_least_8_characters": "至少 8 个字符",
         "msg_companion_command_unavailable": "模块命令不可用",
+        "msg_battery_too_low_for_the_companion": "电量过低，模块不可用",
         "msg_unit": "单位",
         "msg_main": "主界面",
         "msg_generator_fault_switch_it_off_and_on": "信号源故障：请关闭后重新开启",

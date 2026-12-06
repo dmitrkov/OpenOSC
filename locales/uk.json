@@ -573,6 +573,7 @@
         "msg_development_mode_keeps_power_on": "Режим розробки: модуль не вимикається",
         "msg_use_at_least_8_characters": "Щонайменше 8 символів",
         "msg_companion_command_unavailable": "Команда модуля недоступна",
+        "msg_battery_too_low_for_the_companion": "Батарея надто розряджена для модуля",
         "msg_unit": "Одиниця",
         "msg_main": "Головний",
         "msg_generator_fault_switch_it_off_and_on": "Збій генератора: вимкніть і ввімкніть його",

@@ -676,6 +676,7 @@
         "msg_development_mode_keeps_power_on": "El modo de desarrollo mantiene el equipo encendido",
         "msg_use_at_least_8_characters": "Use al menos 8 caracteres",
         "msg_companion_command_unavailable": "Comando del módulo no disponible",
+        "msg_battery_too_low_for_the_companion": "Batería demasiado baja para el módulo",
         "msg_unit": "Unidad",
         "msg_main": "Principal",
         "msg_generator_fault_switch_it_off_and_on": "Fallo del generador: apáguelo y enciéndalo",
