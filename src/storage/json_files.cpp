@@ -93,9 +93,10 @@ bool JsonFiles::write(const char* path, const char* text, size_t bytes) {
     char temporary[PathBytes], previous[PathBytes];
     if (!temporaryPath(path, temporary, sizeof temporary) || !previousPath(path, previous, sizeof previous)) return false;
     // NOR wear (fork #26): the previous copy, about to be replaced anyway, becomes the .tmp and its
-    // clusters take the new text: no FAT write (a new .tmp took a cluster and the unlink freed one), and
-    // one directory write fewer. Only where its clusters hold the text, so nothing is allocated and a
-    // full volume cannot cut it short; `path` stays valid throughout, as with a new .tmp.
+    // clusters take the new text: no FAT write when it needs as many clusters (a new .tmp took a cluster
+    // and the unlink freed one; fewer: the truncate frees the rest), and one directory write fewer. Only
+    // where its clusters hold the text, so nothing is allocated and a full volume cannot cut it short;
+    // `path` stays valid throughout, as with a new .tmp.
     const auto restage = [&]() {
         FILINFO old{};
         FATFS* fs = nullptr;

@@ -1,4 +1,5 @@
 #include "openosc/application/boot_guard.hpp"
+#include "openosc/application/boot_guard_state.hpp"
 #include "openosc/i18n/text.hpp"
 #include "openosc/settings/run_mode.hpp"
 #include "openosc/storage/directories.hpp"
@@ -9,22 +10,11 @@
 
 namespace openosc {
 namespace {
-// The only contents the guard writes; anything else is not a valid guard file (Pending). One length, the
-// shorter ones padded with spaces: each state then rewrites the file in place (fork #26, NOR wear; was
-// a whole JsonFiles::write, two of them a start on 360 MHz).
-constexpr const char Starting[] = "{\"profile\":2,\"state\":\"starting\"}";
-constexpr const char Confirmed[] = "{\"profile\":2,\"state\":\"ok\"}      ";
-constexpr const char Stopped[] = "{\"profile\":2,\"state\":\"stopped\"} ";
-static_assert(sizeof Confirmed == sizeof Starting && sizeof Stopped == sizeof Starting, "The guard's states rewrite in place");
+using boot_guard::Confirmed;
+using boot_guard::equal;
+using boot_guard::Starting;
+using boot_guard::Stopped;
 static_assert(OverclockedRunMode == 2, "The guard file names profile 2");
-// A file an older build wrote has no padding: the text up to its `}` decides, spaces after it are ignored.
-bool equal(const char *json, size_t bytes, const char *text) {
-    const size_t length = std::strchr(text, '}') - text + 1;
-    if (bytes < length || std::memcmp(json, text, length)) return false;
-    for (size_t i = length; i < bytes; ++i)
-        if (json[i] != ' ') return false;
-    return true;
-}
 } // namespace
 
 // Read only (JsonFiles::read): unlike the theme and calibration profiles, nothing is archived.

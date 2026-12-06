@@ -159,8 +159,50 @@ void test_a_cut_during_overwrite_leaves_the_old_or_the_new_bytes() {
     }
 }
 
+// The previous copy's clusters too few for the new text: a new .tmp, as before (restage would grow it).
+void test_a_text_longer_than_the_previous_copy_s_clusters_takes_a_new_copy() {
+    test::RamDisk disk;
+    twoSaves(disk);
+    const std::string big(5000, 'x'); // Two clusters; the previous copy has one.
+    TEST_ASSERT_TRUE(JsonFiles::write(Path, big.c_str(), big.size()));
+    TEST_ASSERT_TRUE(text(Path) == big);
+    TEST_ASSERT_EQUAL_STRING("{\"b\":2}", text(Previous).c_str());
+    TEST_ASSERT_EQUAL(FR_NO_FILE, f_stat(Temporary, nullptr));
+}
+
+// More clusters than the new text needs: rewritten in place, the rest freed.
+void test_a_text_shorter_than_the_previous_copy_s_clusters_is_rewritten_in_it() {
+    test::RamDisk disk;
+    twoSaves(disk);
+    const std::string big(5000, 'y'), bigger(6000, 'z');
+    TEST_ASSERT_TRUE(JsonFiles::write(Path, big.c_str(), big.size()));
+    TEST_ASSERT_TRUE(JsonFiles::write(Path, bigger.c_str(), bigger.size())); // Previous: two clusters.
+    DWORD before = 0, after = 0;
+    FATFS* fs;
+    TEST_ASSERT_EQUAL(FR_OK, f_getfree("", &before, &fs));
+    TEST_ASSERT_TRUE(JsonFiles::write(Path, "{\"c\":3}", 7));
+    TEST_ASSERT_EQUAL(FR_OK, f_getfree("", &after, &fs));
+    TEST_ASSERT_EQUAL_STRING("{\"c\":3}", text(Path).c_str());
+    TEST_ASSERT_TRUE(text(Previous) == bigger);
+    TEST_ASSERT_EQUAL(before + 1, after); // The rewritten copy's second cluster freed, none lost.
+}
+
+// A .tmp left beside a valid file (a cut before its rename): not the newest copy, replaced.
+void test_a_stale_temporary_beside_the_file_is_replaced() {
+    test::RamDisk disk;
+    twoSaves(disk);
+    TEST_ASSERT_TRUE(test::writeFile(Temporary, "{\"old\":0}", 9));
+    TEST_ASSERT_TRUE(JsonFiles::write(Path, "{\"c\":3}", 7));
+    TEST_ASSERT_EQUAL_STRING("{\"c\":3}", text(Path).c_str());
+    TEST_ASSERT_EQUAL_STRING("{\"b\":2}", text(Previous).c_str());
+    TEST_ASSERT_EQUAL(FR_NO_FILE, f_stat(Temporary, nullptr));
+}
+
 int main(int, char**) {
     UNITY_BEGIN();
+    RUN_TEST(test_a_text_longer_than_the_previous_copy_s_clusters_takes_a_new_copy);
+    RUN_TEST(test_a_text_shorter_than_the_previous_copy_s_clusters_is_rewritten_in_it);
+    RUN_TEST(test_a_stale_temporary_beside_the_file_is_replaced);
     RUN_TEST(test_a_full_volume_still_takes_new_settings);
     RUN_TEST(test_no_room_at_all_keeps_the_file_and_leaves_no_temporary);
     RUN_TEST(test_a_previous_copy_too_small_to_make_room_stays);
