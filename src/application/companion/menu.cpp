@@ -439,7 +439,9 @@ void ApplicationController::serviceCompanion(uint32_t now, scpi::Engine &engine)
         const auto &status = link.status();
         const auto action = uploadWake.poll({now, phase, status.upload, storage::publishedCount(),
                                              status.mode == Mode::Station && status.ip != 0, battery_.state().companionLow,
-                                             !link.time(now), bool(status.flags & Flag::TimeValid),
+                                             // Its time as a Status reports it: by then the link's speed is agreed,
+                                             // and the request leaves the one slot it shares with the user's at once.
+                                             !link.time(now), status.reported && (status.flags & Flag::TimeValid),
                                              status.scpiSession || status.signals.apClients != 0,
                                              bool(status.flags & Flag::FileRequest), prefs_.companionPower(),
                                              !battery_.companionSettled(), prefs_.companionUpload()});

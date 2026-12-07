@@ -10,8 +10,10 @@ namespace openosc::companion {
 // 2026-12-06): after a file the module sends is written while sending is on (the upload state it reported
 // awake, kept in RAM only), and every RetryMs while files wait; never below the battery threshold (#22).
 // A module woken for files sleeps again once nothing is left to send, when no network comes for NoNetworkMs,
-// or when it turns out not to send files. One the user woke, or touched since, is left alone. Quiet: the
-// menu shows no "Waking" notice. A module the user turned off is never woken (fork #47).
+// or when it turns out not to send files. One the user woke, or touched since, is not put to sleep. Quiet:
+// the menu shows no "Waking" notice. A module the user turned off is never woken (fork #47).
+// From any module that is on and has the time, the user's too, the instrument takes it while it has none
+// (bve#443, fork #55).
 class UploadWake {
 public:
     // MaxQuietMs: files that cannot go (a server failing again and again) do not keep it awake for long;
@@ -59,6 +61,7 @@ public:
         switch (in.phase) {
         case Phase::Asleep: {
             quiet_ = false;
+            clockAsks_ = 0; // On again, it is asked for the time anew.
             const bool written = in.published != seen_;
             seen_ = in.published;
             if (!in.left) { // Turned off by the user: never woken (fork #47). That its files wait is told once.
@@ -91,16 +94,20 @@ public:
             if (in.inUse) quiet_ = false;
             // The time of any module that is on and has it (bve#443): asked until clockSent(), and again
             // every ClockRetryMs while the instrument still has none; at once the next time the module has it.
+            // ClockAsks requests while it stays on: each counts as use on the module (its idle sleep starts
+            // again), and one that expires restarts the link (LinkRecovery).
             const bool clock = in.clockNeeded && in.timeValid;
             if (!clock) clockAsked_ = false;
-            const bool askClock = clock && (!clockAsked_ || uint32_t(in.now - clockAskedAt_) >= ClockRetryMs);
+            const bool askClock = clock && clockAsks_ < ClockAsks &&
+                                  (!clockAsked_ || uint32_t(in.now - clockAskedAt_) >= ClockRetryMs);
             if (!quiet_) { // The user's: files that wait are tried RetryMs after it was last on.
                 wokenAt_ = in.now;
                 return askClock ? Action::Clock : Action::None;
             }
             if (!awakeSeen_) { awakeSeen_ = true; awakeSince_ = in.now; }
             const uint32_t awake = in.now - awakeSince_;
-            if (askClock) return Action::Clock;
+            const bool overdue = awake >= (in.transferring ? MaxTransferMs : MaxQuietMs);
+            if (askClock && !overdue) return Action::Clock; // A link that never takes it does not keep the wake.
             // A Station with an address gets the time from the internet within seconds; an access point not.
             const bool clockWait = in.clockNeeded && in.address && awake < NoNetworkMs;
             const bool scanWait = writtenAwake_ && uint32_t(in.now - writtenAt_) < ScanWaitMs;
@@ -108,7 +115,7 @@ public:
             const bool done = (!clockWait && !scanWait &&
                                (in.state == UploadState::Off || in.state == UploadState::Empty ||
                                 (in.state == UploadState::Unknown && awake >= UnknownMs) || noNetwork)) ||
-                              awake >= (in.transferring ? MaxTransferMs : MaxQuietMs);
+                              overdue;
             if (!done) return Action::None;
             quiet_ = writtenAwake_ = false;
             retryMs_ = noNetwork ? (retryMs_ >= MaxRetryMs / 2 ? MaxRetryMs : retryMs_ * 2) : RetryMs;
@@ -118,9 +125,11 @@ public:
         }
     }
     static constexpr uint32_t ClockRetryMs = 5000; // As upstream (bve#443).
+    static constexpr unsigned ClockAsks = 3;
     void clockSent(uint32_t now) { // The link took the Clock request.
         clockAsked_ = true;
         clockAskedAt_ = now;
+        ++clockAsks_;
     }
     // A key on the module's menu or power: the user's module from now on.
     void user() {
@@ -145,6 +154,7 @@ private:
     bool started_ = false, quiet_ = false, awakeSeen_ = false, clockAsked_ = false, writtenAwake_ = false;
     bool polled_ = false, leftOn_ = false, hintPending_ = false, hinted_ = false;
     UploadState known_ = UploadState::Unknown;
+    uint8_t clockAsks_ = 0;
     uint32_t seen_ = 0, wokenAt_ = 0, awakeSince_ = 0, writtenAt_ = 0, retryMs_ = RetryMs, firstAt_ = 0, hintAt_ = 0;
     uint32_t clockAskedAt_ = 0;
 };

@@ -428,8 +428,8 @@ void Link::missed(uint32_t now) {
 }
 
 // No reply in time. Link: Baud stays. Stream: its output may or may not have reached the module and
-// the input of its reply is gone, so the session closes. Status or Exchange in On, and Hello of such a
-// restart: the link restarts while LinkRecovery allows it. Anything else: the module is unavailable.
+// the input of its reply is gone, so the session closes. Status, Exchange or Clock in On, and Hello of such
+// a restart: the link restarts while LinkRecovery allows it. Anything else: the module is unavailable.
 void Link::expire(uint32_t now, InstrumentUsb &usb) {
     if (pending_ != Command::Link && pending_ != Command::Stream) {
         const bool again = state_ == State::On ? recovery_.expired(pending_, now)
