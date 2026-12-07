@@ -3,14 +3,14 @@
 #include <cstdint>
 
 namespace openosc::companion {
-// When the instrument wakes the sleeping Wireless Module to send files, and when it puts a module it woke
-// back to sleep (fork #29, developer 2026-12-06). It wakes it once at the start (which also brings the
-// upload state, kept in RAM only), after a file the module sends is written while sending is on, and every
-// RetryMs while files wait; never below the battery threshold (#22). A module it woke sleeps again once
-// nothing is left to send, when no network comes for NoNetworkMs, or when it turns out not to send files.
-// A module the user woke, or touched since, is left alone. Quiet: the menu shows no "Waking" notice.
+// When the instrument wakes the sleeping Wireless Module, and when it puts a module it woke back to sleep.
 // A module the user left on (bve#443, fork #52) is woken at the start as the user's: not quiet, and it stays
-// on until its own idle sleep.
+// on until its own idle sleep. While it is left on and asleep, it is woken to send files (fork #29, developer
+// 2026-12-06): after a file the module sends is written while sending is on (the upload state it reported
+// awake, kept in RAM only), and every RetryMs while files wait; never below the battery threshold (#22).
+// A module woken for files sleeps again once nothing is left to send, when no network comes for NoNetworkMs,
+// or when it turns out not to send files. One the user woke, or touched since, is left alone. Quiet: the
+// menu shows no "Waking" notice. A module the user turned off is never woken (fork #47).
 class UploadWake {
 public:
     // MaxQuietMs: files that cannot go (a server failing again and again) do not keep it awake for long;
@@ -48,8 +48,7 @@ public:
             if (in.settling && uint32_t(in.now - firstAt_) < SettleMs) return Action::None;
             started_ = true;
             seen_ = in.published;
-            if (in.phase != Phase::Asleep || in.low) return Action::None;
-            if (!in.left) return wake(in.now);
+            if (in.phase != Phase::Asleep || in.low || !in.left) return Action::None;
             wokenAt_ = in.now; // Left on (fork #52): woken as the user's, so never put back to sleep here.
             return Action::Wake;
         }
@@ -58,7 +57,7 @@ public:
             quiet_ = false;
             const bool written = in.published != seen_;
             seen_ = in.published;
-            if (in.low) return Action::None;
+            if (in.low || !in.left) return Action::None; // Turned off by the user: never woken (fork #47).
             if (written && uploadEnabled(known_)) {
                 retryMs_ = RetryMs; // A new file: a network may be there again.
                 return wake(in.now);
