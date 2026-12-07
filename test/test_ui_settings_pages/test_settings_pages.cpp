@@ -223,6 +223,38 @@ void test_dmm_function_memory_setting_round_trip() {
     }
 }
 
+// The Wireless Module's power as the user left it (bve#443, fork #52): companion.power, written only while it
+// is on, so default settings and older files stay as they were. Absent, or not a boolean: off, and never a
+// reason to refuse the file. The module keeps its own Wi-Fi mode (fork #9): upstream's companion.wifi_mode
+// and companion.installed are read past and not kept.
+void test_companion_power_round_trip() {
+    Preferences values, decoded;
+    static char json[PreferencesJson::MaxBytes + 1];
+    size_t bytes = PreferencesJson::encode(values, json, sizeof json);
+    TEST_ASSERT_GREATER_THAN_UINT(0, bytes);
+    TEST_ASSERT_NULL(std::strstr(json, "\"companion\""));
+    values.setCompanionPower(true);
+    TEST_ASSERT_TRUE(values.companionPower());
+    bytes = PreferencesJson::encode(values, json, sizeof json);
+    TEST_ASSERT_GREATER_THAN_UINT(0, bytes);
+    TEST_ASSERT_NOT_NULL(std::strstr(json, "\"companion\""));
+    TEST_ASSERT_TRUE(PreferencesJson::parse(json, bytes, decoded));
+    TEST_ASSERT_TRUE(decoded.companionPower());
+    TEST_ASSERT_TRUE(decoded.valid());
+    values.setCompanionPower(false);
+    TEST_ASSERT_EQUAL_UINT8(0, values.companionState);
+    const char upstream[] = R"({"schema":1,"display":{"brightness":41},"companion":{"power":true,"wifi_mode":"access_point","installed":true}})";
+    TEST_ASSERT_TRUE(PreferencesJson::parse(upstream, sizeof upstream - 1, decoded));
+    TEST_ASSERT_EQUAL_UINT8(1, decoded.companionState); // The power bit alone.
+    TEST_ASSERT_EQUAL_UINT(41, decoded.brightness);
+    for (const char *odd : {R"({"schema":1,"display":{"brightness":42},"companion":{"power":"yes"}})",
+                            R"({"schema":1,"display":{"brightness":42},"companion":7})"}) {
+        TEST_ASSERT_TRUE(PreferencesJson::parse(odd, std::strlen(odd), decoded));
+        TEST_ASSERT_FALSE(decoded.companionPower());
+        TEST_ASSERT_EQUAL_UINT(42, decoded.brightness);
+    }
+}
+
 // GitHub #395, #418: Settings > Display > Adjustment pop-ups, right after Swap CH1/CH2: Off, DMM, Scope or
 // Both, Off by default. Off leaves both keys out (older builds never see them); Both writes the Scope's key
 // as older builds did, which they read as both screens; a file without the DMM's key keeps that meaning.
@@ -595,6 +627,7 @@ int main() {
     RUN_TEST(test_short_settings_path_uses_ascii_ellipsis);
     RUN_TEST(test_every_settings_page_in_every_language);
     RUN_TEST(test_dmm_function_memory_setting_round_trip);
+    RUN_TEST(test_companion_power_round_trip);
     RUN_TEST(test_adjustment_popups_setting_round_trip);
     RUN_TEST(test_scope_keep_zoom_setting_round_trip);
     RUN_TEST(test_scope_invert_scale_keys_setting_round_trip);
