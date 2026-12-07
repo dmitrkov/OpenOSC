@@ -97,7 +97,7 @@ public:
     bool recoveryInstalls() const override;
     bool recoveryVersion(char (&version)[RecoveryInfo::VersionBytes]) const override;
     size_t resetReport(char *out, size_t size) const override;
-    bool resetTest(bool fault) override;
+    bool resetTest(scpi::ResetTest test) override;
     int uploadData(const char *name, uint32_t offset, const uint8_t *data, size_t size) override;
     int uploadEnd(uint32_t &bytes, uint32_t &crc) override;
     uint32_t coreMhz() const override;

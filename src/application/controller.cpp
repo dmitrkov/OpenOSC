@@ -185,11 +185,13 @@ namespace {
         StackGuard::check();   // A stack that reached .bss resets (recorded) instead of running on (issue #8).
         Board::service();
         const uint32_t now = Board::milliseconds();
+        RunStage::at(RunStage::Data); // The stage a reset without a record came in (fork #42), here and below.
         serviceMcuTemperature(now);
         data_.timeScopeCounter(view_.waveform().options().counter.timed != 0); // GitHub #173, any theme or menu change.
         data_.poll(now);
         serviceShutdown(now);
         serviceBootGuard(now);
+        RunStage::at(RunStage::Remote);
         usb.poll(now);
 #if defined(__arm__)
         serviceCompanion(Board::milliseconds(), serialEngine);
@@ -215,6 +217,7 @@ namespace {
 #endif
             view_.uptime(data_.nowUs());
         }
+        RunStage::at(RunStage::Service);
         serviceAuto(now);
         serviceInstruments(now);
         serviceZeroUi(now);
@@ -225,15 +228,18 @@ namespace {
 #endif
         serviceBode(now);
         pauseHiddenCapture(now, usb.enumerating(now));
+        RunStage::at(RunStage::Files);
         serviceImages(now);
         serviceCaptures(now);
         serviceMeterLog(now);
         serviceAwgFiles(now);
+        RunStage::at(RunStage::Display);
         if (uiReady_ && !shots_.busy()) {
             const uint32_t start = DWT->CYCCNT;
             displayData(now);
             performance_.ui(DWT->CYCCNT-start);
         }
+        RunStage::at(RunStage::Input);
         const bool activity=InputService::activity();
         const bool wake=servicePower(InputService::keys() || activity,now,measurementActivity());
         if (wake) {
@@ -260,6 +266,7 @@ namespace {
         }
         TimedKeyEvents input;
         if (shots_.busy()) {
+            RunStage::at(RunStage::Shot);
             shots_.service();
             boot_diagnostics.progress = shots_.percent();
             if (!shots_.busy()) finishScreenshot(now);
@@ -267,9 +274,11 @@ namespace {
                 shotProgress_=shots_.percent();
                 screenshotProgress(now);
             }
+            RunStage::at(RunStage::Render);
             if (uiReady_) { view_.service(now); render(); }
         } else {
             if (InputService::take(input)) { onKeys(input.events,now); refreshSoftKeys(); } // Captions follow at once.
+            RunStage::at(RunStage::Decode);
             if (data_.parallel() && (!uiReady_ || state_.mode != MeasurementMode::Oscilloscope)) {
                 // A hidden trace has no display consumer, including in single-slot capture modes.
                 if (prefs_.scope.decoder.enabled && data_.frameHosts().demanding(now)) feedDecoder();
@@ -277,7 +286,9 @@ namespace {
             }
             if (prefs_.scope.decoder.enabled) serviceDecoder(now); // After input, USB and the instruments (plan §5.2).
             serviceDecoderCsv(now); // A file being saved: one bounded slice; nothing when none is.
+            RunStage::at(RunStage::Store);
             store(now);
+            RunStage::at(RunStage::Render);
             if (uiReady_) {
                 const uint32_t start = DWT->CYCCNT;
                 view_.service(now);

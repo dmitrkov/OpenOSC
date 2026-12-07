@@ -228,20 +228,23 @@ bool Engine::common(const Command &c) {
         if (!c.query || *c.argument) error(-108, c.query);
         else reply("%lu,%lu", static_cast<unsigned long>(4 * StackDepth::untouched()),
                    static_cast<unsigned long>(4 * StackDepth::painted()));
-    } else if (match("SYSTem:RESet")) { // Read-only (fork #41): flags,cause,source,pc,lr,cfsr,hfsr,detail,watchdog; cause 0: no record.
+    } else if (match("SYSTem:RESet")) { // Read-only (fork #41): flags,cause,source,pc,lr,cfsr,hfsr,detail,watchdog,stage; cause 0: no record.
         char text[ResetReport::TextBytes];
         if (!c.query || *c.argument) error(-108, c.query);
         else if (!backend_.resetReport(text, sizeof text)) error(-241, true);
         else reply("%s", text);
     } else if (match("SYSTem:RESet:TEST")) {
-        // WATChdog | FAULt (fork #41, a USB session only): ends the run as that failure does; there is no
-        // reply, the next start's SYSTem:RESet? tells whether its record and flags came through.
-        const bool fault = Header::word(c.argument, "FAULt");
+        // WATChdog | FAULt | HANG | ASSert (forks #41, #42; a USB session only): ends the run as that failure
+        // does; there is no reply, the next start's SYSTem:RESet? tells whether its record and flags came through.
+        static constexpr struct { const char *word; ResetTest test; } Tests[] = {
+            {"WATChdog", ResetTest::Watchdog}, {"FAULt", ResetTest::Fault}, {"HANG", ResetTest::Hang}, {"ASSert", ResetTest::Assert}};
+        const ResetTest *test = nullptr;
+        for (const auto &entry : Tests) if (Header::word(c.argument, entry.word)) test = &entry.test;
         if (c.query) error(-108, true);
         else if (!*c.argument) error(-109);
-        else if (!fault && !Header::word(c.argument, "WATChdog")) error(-224);
+        else if (!test) error(-224);
         else if (!usbSession()) error(-203);
-        else if (!backend_.resetTest(fault)) error(-221);
+        else if (!backend_.resetTest(*test)) error(-221);
     } else if (match("SYSTem:RECovery:INSTall")) {
         if (c.query) { // Read-only: may this session install, and does the Recovery in flash install on request.
             reply("%u,%u", unsigned(usbSession()), unsigned(backend_.recoveryInstalls()));

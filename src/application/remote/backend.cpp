@@ -247,9 +247,15 @@ bool InstrumentBackend::leaving() const {
 bool InstrumentBackend::recovery() { return leaveForRecovery(nullptr); }
 size_t InstrumentBackend::resetReport(char *out, size_t size) const { return ResetReport::of(boot_diagnostics).text(out, size); }
 // Nothing is saved or unmounted first: the test ends the run as a failure would (fork #41).
-bool InstrumentBackend::resetTest(bool fault) {
+bool InstrumentBackend::resetTest(scpi::ResetTest test) {
     if (leaving()) return false;
-    if (fault) __builtin_trap(); // An undefined instruction: HardFault_Handler records it and resets.
+    switch (test) {
+    case scpi::ResetTest::Fault: __builtin_trap(); // An undefined instruction: HardFault_Handler records it and resets.
+    case scpi::ResetTest::Hang: while (true) __NOP(); // Nothing services: the ms tick records it, the IWDG resets.
+    // LV_ASSERT_HANDLER: recorded, a reset at once. The NULL check is one of the two kinds lv_conf.h enables.
+    case scpi::ResetTest::Assert: LV_ASSERT_NULL(static_cast<void *>(nullptr)) break;
+    case scpi::ResetTest::Watchdog: break;
+    }
     Watchdog::fatal(Watchdog::TestFailure);
 }
 bool InstrumentBackend::recoveryInstalls() const { return RecoveryRequest::installSupported(); }

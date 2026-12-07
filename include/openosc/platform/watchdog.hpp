@@ -35,6 +35,14 @@ public:
     // The application stack reached its guard (StackGuard): recorded as StackOverflow (detail: the
     // guard words that survived), never fed again, reset by the watchdog like fatal().
     [[noreturn]] static void stackOverflow(uint32_t survivedWords);
+    // The ms tick interrupt (fork #42), frame: its stacked exception frame. A stall the main loop cannot
+    // record itself (it services nothing, or an interrupt never returns) is recorded here once, with the
+    // code the tick interrupted. Interrupts masked in thread mode stop the tick too: nothing is recorded then.
+    static void tick(uint32_t now, const uint32_t *frame);
+    // A failed assertion at `caller` (LVGL's): recorded, then reset at once instead of a hang the watchdog
+    // ends 4 s later with no record. detail: called after the record is sealed (it may walk a broken heap);
+    // its value joins the record.
+    [[noreturn]] static void assertion(uintptr_t caller, uint32_t (*detail)());
     // Soft off only (PowerControl::powerOff, docs/POWER.md): feeds the IWDG and an inherited WWDG
     // whatever the context, interrupts masked and the ms tick stopped included. Nothing else may.
     static void terminalFeed();

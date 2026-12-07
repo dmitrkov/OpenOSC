@@ -121,7 +121,14 @@ __attribute__((used)) void fault_capture(uint32_t* frame, uint32_t lr) {
     openosc::boot_diagnostics.faultPc = pc;
     openosc::boot_diagnostics.faultLr = lr;
     openosc::boot_diagnostics.faultCfsr = SCB->CFSR;
-    record(ResetRecord::Cause::Fault, pc, stackedLr, lr, latched ? address : readable ? 0 : 1);
+#ifdef OPENOSC_APPLICATION
+    constexpr auto image = ResetRecord::Source::Application;
+#else
+    constexpr auto image = ResetRecord::Source::Recovery;
+#endif
+    // A fault while a failed assertion reads the heap it failed on: the assertion's record stands (fork #42).
+    if (!ResetRecord::asserted(ResetRecord::retained(), image))
+        record(ResetRecord::Cause::Fault, pc, stackedLr, lr, latched ? address : readable ? 0 : 1);
     openosc::SystemReset::now();
 }
 __attribute__((naked)) void HardFault_Handler() {

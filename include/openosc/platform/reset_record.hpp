@@ -7,8 +7,10 @@ namespace openosc {
 // images never place data there and the factory boot's stack starts at 0x2001EEF0. That the factory
 // boot leaves it intact across a reset is NOT established; the record is used only when it validates.
 struct ResetRecord {
-    // StackOverflow: the application stack reached its guard above .bss (StackGuard).
-    enum class Cause : uint32_t { None, Fault, Interrupt, InitFailure, Stall, StackOverflow };
+    // StackOverflow: the application stack reached its guard above .bss (StackGuard). Assert: a failed LVGL
+    // assertion (pc: its caller; detail: the LVGL heap's free bytes << 16 | its largest free block).
+    // Stall: pc is the code that serviced the wait, or with lr set the code the ms tick interrupted.
+    enum class Cause : uint32_t { None, Fault, Interrupt, InitFailure, Stall, StackOverflow, Assert };
     enum class Source : uint32_t { Recovery = 1, Application = 2 };
     static constexpr uint32_t Address = 0x2001ff80, Magic = 0x57444f47; // "WDOG"
     uint32_t magic, cause, source, pc, lr, excReturn, cfsr, hfsr, detail, check;
@@ -24,7 +26,7 @@ struct ResetRecord {
     }
     static bool valid(const volatile ResetRecord &r) {
         return r.magic == Magic && r.check == checksum(r) && r.cause >= uint32_t(Cause::Fault) &&
-               r.cause <= uint32_t(Cause::StackOverflow);
+               r.cause <= uint32_t(Cause::Assert);
     }
     // Recovery's start (PR #29): Recovery itself faulted last time (a fault or an unexpected interrupt,
     // e.g. on an ECC-broken header after a cut update), so its menu comes up instead of an auto-start into
@@ -42,6 +44,11 @@ struct ResetRecord {
     static void forgetStall(volatile ResetRecord &r, Source source) {
         if (valid(r) && r.cause == uint32_t(Cause::Stall) && r.source == uint32_t(source)) r.magic = 0;
     }
+    // `source`'s sealed Assert record: a fault that follows while the failed assertion's heap is read does not
+    // replace it (fork #42). Inline only, as the fault handler needs it.
+    __attribute__((always_inline)) static inline bool asserted(const volatile ResetRecord &r, Source source) {
+        return r.magic == Magic && r.check == checksum(r) && r.cause == uint32_t(Cause::Assert) && r.source == uint32_t(source);
+    }
     // The other image's valid record: a Stall of `source`'s is not written over it (fork #41).
     static bool another(const volatile ResetRecord &r, Source source) { return valid(r) && r.source != uint32_t(source); }
 #if defined(__arm__) || defined(__thumb__)
@@ -50,7 +57,25 @@ struct ResetRecord {
     static volatile ResetRecord &retained(); // Host tests provide the storage.
 #endif
 };
-static_assert(sizeof(ResetRecord) <= 0x40, "ResetRecord must end below RecoveryRequest (0x2001FFC0)");
+// Where the application's main loop was (fork #42), in the word after the record: written at every stage of
+// a pass, so a reset that could record nothing (a loop that serviced nothing with interrupts masked, a core
+// lockup) still tells the stage it came in. Start: before the first pass. Only a marked word counts: the RAM is
+// random after a power-on. Recovery leaves the word alone.
+struct RunStage {
+    enum Stage : uint32_t { None, Start, Data, Remote, Service, Files, Display, Input, Shot, Decode, Store, Render, Count };
+    static constexpr uint32_t Address = ResetRecord::Address + sizeof(ResetRecord), Mark = 0x53540000; // "ST"
+    static constexpr uint32_t word(Stage stage) { return Mark | stage; }
+    static uint32_t stage(uint32_t word) {
+        return (word & 0xffff0000u) == Mark && (word & 0xffffu) < Count ? word & 0xffffu : uint32_t(None);
+    }
+#if defined(__arm__) || defined(__thumb__)
+    static volatile uint32_t &retained() { return *reinterpret_cast<volatile uint32_t *>(Address); }
+    __attribute__((always_inline)) static inline void at(Stage stage) { retained() = word(stage); }
+    // A requested end of the run: what resets next (Recovery, the factory boot) is not this loop's stage.
+    static void clear() { retained() = 0; }
+#endif
+};
+static_assert(sizeof(ResetRecord) + sizeof(uint32_t) <= 0x40, "ResetRecord and RunStage must end below RecoveryRequest (0x2001FFC0)");
 
 // A stacked exception frame is read only when all of its eight words lie in DTCM, word aligned.
 struct ExceptionFrame {

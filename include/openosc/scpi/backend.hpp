@@ -68,6 +68,7 @@ struct MenuRow {
 // RS485, DMX512, ONEWIRE, MODBUS, WS2812, IR, MDIO. CANFD is an alias of CAN.
 const char *decodeProtocolName(decoding::Protocol protocol);
 // Called only by the foreground dispatcher. A frame remains leased until releaseFrame().
+enum class ResetTest : uint8_t { Watchdog, Fault, Hang, Assert }; // SYSTem:RESet:TEST's failures.
 class Backend {
 public:
     virtual ~Backend() = default;
@@ -217,11 +218,13 @@ public:
     // left. 0: not told (a host).
     virtual size_t resetReport(char *out, size_t size) const { if (size) *out = 0; return 0; }
     // SYST:RESet:TEST (a USB session only): ends this run at once the way a real failure does, to learn on
-    // the instrument whether the record and the flags reach the next start. fault false: through the
-    // watchdog (an InitFailure record, detail Watchdog::TestFailure; the IWDG resets within its timeout);
-    // true: an undefined instruction (a Fault record with its address, then a software reset). Returns only
-    // when refused (shutting down, busy).
-    virtual bool resetTest(bool /*fault*/) { return false; }
+    // the instrument whether the record and the flags reach the next start. Watchdog: an InitFailure record
+    // (detail Watchdog::TestFailure), the IWDG resets within its timeout. Fault: an undefined instruction (a
+    // Fault record with its address, then a software reset). Hang (fork #42): a loop that services nothing,
+    // which only the ms tick can record (a Stall with the interrupted code), then the IWDG's reset. Assert: a
+    // failed LVGL assertion (an Assert record, a software reset at once). Returns only when refused
+    // (shutting down, busy).
+    virtual bool resetTest(ResetTest /*test*/) { return false; }
     // MMEMory:UPLoad (a USB session only): a firmware image written into /openosc/UPDATE in chunks (the
     // session that began it owns it; endSession() cancels it). uploadData: offset 0 starts <name>, any other
     // continues it where it ended; uploadEnd checks and publishes it and gives its size and CRC-32 (zlib's).
