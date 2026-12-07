@@ -40,6 +40,13 @@ void record(ResetRecord::Cause cause, uint32_t pc, uint32_t detail) {
     ResetRecord::seal(r);
     __DSB();
 }
+// Feeding stopped: recorded once. Its own frame: service() lies under every wait of the deepest paths.
+[[gnu::noinline]] void stalled(uint32_t now, uintptr_t caller) {
+    status_ |= Watchdog::Stalled; boot_diagnostics.watchdog = status_;
+    // Not over the other image's record: Recovery keeps the application's failure for the application's next
+    // start, and a wait of Recovery's that goes on would otherwise replace it and then take it back (fork #41).
+    if (!ResetRecord::another(ResetRecord::retained(), ThisImage)) record(ResetRecord::Cause::Stall, uint32_t(caller), policy_.sinceProgress(now));
+}
 } // namespace
 
 void Watchdog::start() {
@@ -76,15 +83,14 @@ void Watchdog::service(uint32_t now, uintptr_t caller) {
         return;
     }
     if (status_ & (Stalled | Halted)) return;
-    status_ |= Stalled; boot_diagnostics.watchdog = status_;
-    record(ResetRecord::Cause::Stall, uint32_t(caller), policy_.sinceProgress(now));
+    stalled(now, caller);
 }
 void Watchdog::heartbeat() {
     if (!threadContext()) return;
     policy_.heartbeat(HAL_GetTick());
     if (status_ & Stalled) { // Progress after all, before the reset: the stall record no longer holds.
         status_ &= ~Stalled; boot_diagnostics.watchdog = status_;
-        ResetRecord::retained().magic = 0;
+        ResetRecord::forgetStall(ResetRecord::retained(), ThisImage);
     }
 }
 void Watchdog::progress() {

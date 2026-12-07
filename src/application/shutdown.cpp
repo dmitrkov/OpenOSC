@@ -88,9 +88,7 @@ public:
     bool restoreAddressing() override { const bool done = a_.nor_.restoreLegacyAddressing(); Watchdog::progress(); return done; }
     void notice(const char *text) override { a_.shutdownNotice(text, Board::milliseconds()); }
     void finish(ShutdownAction action) override {
-        // A requested end is no failure: a Stall recorded while a slow step of it went on (a NOR wait past
-        // WatchdogPolicy::StallMs that then succeeded) must not be told at the next start (fork #41).
-        ResetRecord::retained().magic = 0;
+        ResetRecord::forgetStall(ResetRecord::retained(), ResetRecord::Source::Application); // A requested end (fork #41).
         if (action == ShutdownAction::PowerOff) PowerControl::powerOff();
         if (action == ShutdownAction::Restart) NVIC_SystemReset();
         RecoveryRequest::restart(a_.recoveryInstall_[0] ? a_.recoveryInstall_ : nullptr); // Recovery re-initialises the NOR itself and repairs the volume.

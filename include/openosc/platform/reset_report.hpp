@@ -6,9 +6,10 @@
 #include "openosc/platform/reset_record.hpp"
 
 namespace openosc {
-// How the previous run ended, as the instrument tells it (fork #41): the reset flags (RCC_RSR at this start) and the
-// ResetRecord the previous run left, both kept in boot_diagnostics by ResetDiagnostics::capture. Pure text and
-// rules: SYSTem:RESet?, the About page's line and the notice at the start read the same.
+// How the previous run ended, as the instrument tells it (fork #41): the reset flags (RCC_RSR at this start:
+// of every reset since the application last started, which clears them) and the ResetRecord the previous run
+// left, both kept in boot_diagnostics by ResetDiagnostics::capture. Pure text and rules: SYSTem:RESet?, the
+// About page's line and the notice at the start read the same.
 // A record that is absent proves nothing by itself: whether the factory boot keeps the record and the flags
 // across a reset is established on an instrument with SYSTem:RESet:TEST, not here.
 struct ResetReport {
@@ -32,8 +33,13 @@ struct ResetReport {
         return 0;
     }
     // A record (a fault, an unexpected interrupt, a stall, a broken stack guard, a failed start) or a watchdog
-    // reset without one. A power-on and a requested restart (software reset, no record) are not.
-    bool unexpected() const { return cause != 0 || (flags & (Watchdog | Window)) != 0; }
+    // reset without one. A power-on and a requested restart (software reset, no record) are not; nor is a
+    // stall of Recovery's with no watchdog reset: it went on and started the application in that pass (a
+    // Recovery from before ResetRecord::forgetStall leaves that record).
+    bool unexpected() const {
+        if (flags & (Watchdog | Window)) return true;
+        return cause != 0 && !(cause == uint32_t(ResetRecord::Cause::Stall) && source == uint32_t(ResetRecord::Source::Recovery));
+    }
     // "IWDG stack 12", "SOFT fault 0804A1B2", "POWER", "none": the reset, then the record's cause with its one
     // telling number (a fault's or a stall's address, the vector, the start's error, the guard words left). Cut
     // to the buffer; the length written.

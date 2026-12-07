@@ -3,6 +3,7 @@
 // PINRSTF 22, PORRSTF 23, SFTRSTF 24, IWDG1RSTF 26, WWDG1RSTF 28); the causes are ResetRecord::Cause.
 #include "openosc/platform/reset_report.hpp"
 #include <cstring>
+#include <initializer_list>
 #include <unity.h>
 
 using openosc::Diagnostics;
@@ -27,6 +28,13 @@ const char *brief(const ResetReport &report) {
     static char text[ResetReport::BriefBytes];
     report.brief(text, sizeof text);
     return text;
+}
+// A sealed record of this image and cause, as a run leaves it.
+ResetRecord left(ResetRecord::Source source, ResetRecord::Cause cause) {
+    ResetRecord r = {};
+    r.cause = uint32_t(cause); r.source = uint32_t(source); r.pc = 0x08051234;
+    ResetRecord::seal(r);
+    return r;
 }
 } // namespace
 
@@ -95,9 +103,63 @@ void test_the_brief_text_is_cut_to_its_buffer() {
     run(Software | Pin, ResetRecord::Cause::Fault, 0x0804a1b2).brief(text, sizeof text);
     TEST_ASSERT_EQUAL_STRING("SOFT fa", text);
 }
+// A requested end (a power off, a restart, a start of the other image) in the pass that recorded a stall: the
+// stall is taken back, as the main loop's next pass would have.
+void test_a_requested_end_forgets_a_stall_of_its_own_image() {
+    ResetRecord r = left(ResetRecord::Source::Application, ResetRecord::Cause::Stall);
+    ResetRecord::forgetStall(r, ResetRecord::Source::Application);
+    TEST_ASSERT_FALSE(ResetRecord::valid(r));
+    r = left(ResetRecord::Source::Recovery, ResetRecord::Cause::Stall);
+    ResetRecord::forgetStall(r, ResetRecord::Source::Recovery);
+    TEST_ASSERT_FALSE(ResetRecord::valid(r));
+}
+void test_a_requested_end_keeps_the_other_images_record_and_a_failure() {
+    // The application's failure Recovery carries to the application's next start.
+    ResetRecord r = left(ResetRecord::Source::Application, ResetRecord::Cause::Stall);
+    ResetRecord::forgetStall(r, ResetRecord::Source::Recovery);
+    TEST_ASSERT_TRUE(ResetRecord::valid(r));
+    for (const auto cause : {ResetRecord::Cause::Fault, ResetRecord::Cause::Interrupt, ResetRecord::Cause::InitFailure,
+                             ResetRecord::Cause::StackOverflow}) {
+        r = left(ResetRecord::Source::Application, cause);
+        ResetRecord::forgetStall(r, ResetRecord::Source::Application);
+        TEST_ASSERT_TRUE(ResetRecord::valid(r));
+    }
+}
+// Recovery reads the application's failure and leaves it for the application's next start: a wait of its own
+// that stalls must not replace it.
+void test_only_another_images_valid_record_is_kept_from_a_stall() {
+    const ResetRecord fault = left(ResetRecord::Source::Application, ResetRecord::Cause::Fault);
+    TEST_ASSERT_TRUE(ResetRecord::another(fault, ResetRecord::Source::Recovery));
+    TEST_ASSERT_FALSE(ResetRecord::another(fault, ResetRecord::Source::Application));
+    const ResetRecord none = {};
+    TEST_ASSERT_FALSE(ResetRecord::another(none, ResetRecord::Source::Recovery));
+}
+// Recovery started the application in the pass that recorded a stall (a slow NOR step before its START): no
+// reset followed, and a Recovery in flash from before the stall was taken back there still leaves the record.
+void test_a_recovery_stall_without_a_watchdog_reset_is_expected() {
+    Diagnostics d = {};
+    d.resetFlags = Software | Pin; d.lastCause = uint32_t(ResetRecord::Cause::Stall);
+    d.lastSource = uint32_t(ResetRecord::Source::Recovery); d.lastPc = 0x08012345;
+    TEST_ASSERT_FALSE(ResetReport::of(d).unexpected());
+    d.resetFlags = Watchdog | Pin; // Recovery did stall and the watchdog reset it.
+    TEST_ASSERT_TRUE(ResetReport::of(d).unexpected());
+    d.resetFlags = Software | Pin; d.lastSource = uint32_t(ResetRecord::Source::Application);
+    TEST_ASSERT_TRUE(ResetReport::of(d).unexpected());
+}
+void test_no_record_stays_no_record() {
+    ResetRecord r = {};
+    ResetRecord::forgetStall(r, ResetRecord::Source::Application);
+    TEST_ASSERT_FALSE(ResetRecord::valid(r));
+    TEST_ASSERT_EQUAL_UINT32(0, r.magic);
+}
 
 int main() {
     UNITY_BEGIN();
+    RUN_TEST(test_a_requested_end_forgets_a_stall_of_its_own_image);
+    RUN_TEST(test_a_requested_end_keeps_the_other_images_record_and_a_failure);
+    RUN_TEST(test_only_another_images_valid_record_is_kept_from_a_stall);
+    RUN_TEST(test_a_recovery_stall_without_a_watchdog_reset_is_expected);
+    RUN_TEST(test_no_record_stays_no_record);
     RUN_TEST(test_the_query_lists_the_flags_and_the_whole_record);
     RUN_TEST(test_a_run_without_a_record_answers_cause_zero);
     RUN_TEST(test_the_longest_answer_fits_and_a_short_buffer_gets_nothing);
