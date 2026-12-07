@@ -22,7 +22,8 @@ public:
     // The reference must move the input this many codes (the factory's scale): less resolves the
     // gain too coarsely, more leaves no room for noise before the ADC's ends.
     static constexpr double MinimumSpanCodes = 40, MaximumSpanCodes = 110, DriftCodes = 1;
-    GainCalibration(ScopeCalibration &calibration, GainStore &file) : calibration_(calibration), file_(file) {}
+    GainCalibration(ScopeCalibration &calibration, GainStore &file, ZeroSampler &sampler)
+        : calibration_(calibration), file_(file), sampler_(sampler) {}
     // The cell and the reference (volts at the probe tip, either sign); before begin.
     void configure(unsigned channel, unsigned range, double referenceVolts);
     // The span a reference should give at the factory scale through a probe ratio; false: no scale.
@@ -64,7 +65,7 @@ private:
     bool rejectReading(Failure failure, uint32_t now);
     ScopeCalibration &calibration_;
     GainStore &file_;
-    ZeroSampler sampler_;
+    ZeroSampler &sampler_;
     Step step_ = Step::Ground;
     Failure failure_ = Failure::None;
     unsigned channel_ = 0;
