@@ -35,21 +35,24 @@ struct SpectrumStorage {
     static constexpr unsigned Capacity=2048, MinimumCount=Capacity;
     // real: the windowed input (the FFT works in place on it), then this frame's magnitudes while they
     // join the mean; imaginary: the packed FFT output; amplitude: the shown magnitudes (their power mean).
-    float real[Capacity],imaginary[Capacity],weights[Capacity],amplitude[Capacity/2+1];
+    // weights: the window's first half. It is symmetric, and this storage takes its RAM from the stack.
+    float real[Capacity],imaginary[Capacity],weights[Capacity/2],amplitude[Capacity/2+1];
     SpectrumResult result;
     unsigned windowCount=0;
     SpectrumWindow cachedWindow=SpectrumWindow::Rectangular;
     float weightSum=0;
     float windowBins[3][2]{}; // The window's transform at bins 0..2 (re, im): an offset's share of them.
     float lobe[2]{}; // Bins 1, 2 without the offset's share (SpectrumPeak::lobe), averaged as amplitude.
+    float weight(unsigned i) const { return weights[i<windowCount/2 ? i : windowCount-1-i]; }
 };
 class Spectrum {
 public:
     // continuing: the frame follows the shown result's in the same context, so it joins its mean
     // (options.averages); otherwise the mean restarts with it.
     static bool calculate(SpectrumStorage &,const FrameView &,const SpectrumOptions &,bool continuing=false);
+    // The window's weights, their sum and its transform at bins 0..2, kept until count or type changes.
+    static void window(SpectrumStorage &,unsigned count,SpectrumWindow);
 private:
-    static void window(SpectrumStorage &,unsigned,SpectrumWindow);
     static bool transform(SpectrumStorage &,unsigned);
 };
 } // namespace openosc::scope
