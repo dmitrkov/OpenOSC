@@ -77,8 +77,9 @@ namespace {
     // The previous run ended in a failure or a watchdog reset (fork #41): its cause, in the terms of
     // SYSTem:RESet? (not translated, as the About page's lines). In a reset loop it is what the screen shows.
     // After the notices told once (a repaired disk or settings, which such an end may itself have caused),
-    // before those of every start. `result` is free for it: the notices above did not need it.
-    else if (unexpectedReset(result, sizeof result)) view_.notify(Tooltip::Critical, result, Board::milliseconds());
+    // before those of every start; calibration archived at this start is told once too, below, and keeps its
+    // turn. `result` is free for it: the notices above did not need it.
+    else if (!data_.calibrationArchived() && unexpectedReset(result, sizeof result)) view_.notify(Tooltip::Critical, result, Board::milliseconds());
     // A worn NOR (fork #27), at each start: before the notices that may come at every start too.
     else if (NorWear::Summary wear; fs_.mounted() && fs_.device().wear(wear) && wear.warning())
         view_.notify(Tooltip::Critical, tr(TextId::MsgNorWearingOut), Board::milliseconds());
