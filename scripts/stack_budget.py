@@ -42,8 +42,7 @@ INDIRECT = [
 
 # The handlers of the ZT703S application and their NVIC priorities (Interrupts::attach, 5 by default;
 # OTG_HS: src/usb/pcd_init.cpp; SysTick: TICK_INT_PRIORITY). A lower number preempts a higher one, so
-# one handler of every level may be on the stack at once. ATTACH_SITES is the number of
-# Interrupts::attach calls in src/ (Recovery apart): a change there means this table needs a look.
+# one handler of every level may be on the stack at once.
 INTERRUPTS = [
     (r"^SysTick_Handler$", 0),
     (r"^openosc::scope::TriggerGate::(timer|exti0|exti15)\(\)$", 3),
@@ -57,10 +56,20 @@ INTERRUPTS = [
     (r"^openosc::scope::PulseCounters::capture\(\)$", 6),
     (r"^lv_draw_dma2d_interrupt_handler$", 8),
 ]
-ATTACH_SITES = 18
+# Every interrupt the application's sources give a priority (attached()), as written there: INTERRUPTS
+# was made for exactly these, so a new handler or another priority fails the check until both are
+# looked at. Two are not in INTERRUPTS because the ZT703S release image does not hold them: USART3
+# (the generator module, ZT706S) and TIM7 (OPENOSC_USB_TRACE builds).
+ATTACHED = {
+    "MDMA_IRQn": "5", "DMA1_Stream0_IRQn": "5", "DMA1_Stream1_IRQn": "5", "DMA2_Stream0_IRQn": "5",
+    "DMA2_Stream1_IRQn": "5", "DMA2_Stream2_IRQn": "5", "TIM4_IRQn": "5", "TIM2_IRQn": "CapturePriority",
+    "TIM8_TRG_COM_TIM14_IRQn": "3", "EXTI15_10_IRQn": "3", "EXTI0_IRQn": "3", "BDMA2_Channel1_IRQn": "5",
+    "BDMA2_Channel2_IRQn": "5", "UART5_IRQn": "5", "DMA1_Stream4_IRQn": "5", "DMA2D_IRQn": "8",
+    "OTG_HS_IRQn": "4", "USART3_IRQn": "Priority", "TIM7_IRQn": "2",
+}
 
 _HEAD = re.compile(r"^[0-9a-f]+ <(.*)>:$")
-_BRANCH = re.compile(r"^(?:bl|b|b\.w|b\.n|b[a-z]{2}(?:\.[nw])?|cbz|cbnz)\t(?:.*,\s*)?[0-9a-f]+ <(.+?)(?:\+0x[0-9a-f]+)?>$")
+_BRANCH = re.compile(r"^(bl|b|b\.w|b\.n|b[a-z]{2}(?:\.[nw])?|cbz|cbnz)\t(?:.*,\s*)?[0-9a-f]+ <(.+?)(\+0x[0-9a-f]+)?>$")
 _REGISTER_CALL = re.compile(r"^(?:blx|bx)\t(?!lr\b)(?:r\d+|ip|sl|fp)\b")
 _RANGE = re.compile(r"^([a-z]+)(\d+)-[a-z]+(\d+)$")
 
@@ -80,7 +89,8 @@ class Graph:
 
     def __init__(self, listing):
         self.frames, self.calls, self.indirect = {}, {}, {}
-        self.dynamic = set()  # Functions that lower sp by a register: their frame is a lower bound.
+        self.dynamic = set()  # Functions that set sp from a register: their frame is a lower bound.
+        self.recursive = set()  # Functions that call themselves.
         self._groups = None   # Call cycles folded into one node each: see _fold().
         name = None
         for line in listing.splitlines():
@@ -112,10 +122,14 @@ class Graph:
                 self.dynamic.add(name)
         elif operation.startswith("str") and re.search(r"\[sp, #-(\d+)\]!", operands):
             self.frames[name] += int(re.search(r"\[sp, #-(\d+)\]!", operands).group(1))
+        elif operation in ("mov", "mov.w") and operands.startswith("sp,"):
+            self.dynamic.add(name)  # A variable-length array, alloca: the listing does not tell how much.
         match = _BRANCH.match(code)
         if match:
-            if match.group(1) != name:
-                self.calls[name].add(match.group(1))
+            if match.group(2) != name:
+                self.calls[name].add(match.group(2))
+            elif match.group(1) in ("bl", "blx") and not match.group(3):
+                self.recursive.add(name)  # A branch to its own start is a loop, a call is a recursion.
         elif _REGISTER_CALL.match(code):
             self.indirect[name] += 1
 
@@ -136,7 +150,7 @@ class Graph:
     def cycles(self):
         """The functions on a call cycle. Nothing here bounds a recursion: each is counted once."""
         self._fold()
-        return {name for members in self._members if len(members) > 1 for name in members}
+        return {name for members in self._members if len(members) > 1 for name in members} | self.recursive
 
     def deepest(self, name):
         """The stack the deepest chain from `name` takes, its own frame included, and that chain."""
@@ -195,6 +209,34 @@ class Graph:
                 if callee != group and self._below[callee][0] > best:
                     best, through = self._below[callee][0], callee
             self._below.append((sum(self.frames[m] for m in members) + best, through))
+
+
+def _arguments(source, start):
+    """The top-level arguments of the call whose opening bracket ends at `start`."""
+    depth, item, items = 0, "", []
+    for character in source[start:]:
+        if character in ")]}" and depth == 0:
+            return items + [item.strip()]
+        if character == "," and depth == 0:
+            items.append(item.strip())
+            item = ""
+            continue
+        depth += (character in "([{") - (character in ")]}")
+        item += character
+    return []
+
+
+def attached(source):
+    """The interrupts a source gives a priority, as written: Interrupts::attach(irq, handler[, priority])
+    (5 when left out, include/openosc/platform/interrupts.hpp) and HAL_NVIC_SetPriority(irq, priority, 0)."""
+    found = {}
+    for match in re.finditer(r"\bInterrupts::attach\(", source):
+        arguments = _arguments(source, match.end())
+        if len(arguments) in (2, 3) and re.fullmatch(r"\w+", arguments[0]):
+            found[arguments[0]] = arguments[2] if len(arguments) == 3 else "5"
+    for match in re.finditer(r"\bHAL_NVIC_SetPriority\(\s*(\w+)\s*,\s*(\w+)", source):
+        found[match.group(1)] = match.group(2)
+    return found
 
 
 def interrupts(graph, table):

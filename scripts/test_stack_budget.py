@@ -42,31 +42,39 @@ def symbols(elf):
 
 def guard_bytes():
     header = (ROOT / "include/openosc/platform/stack_guard.hpp").read_text(encoding="utf-8")
-    return 4 * int(re.search(r"\bWords\s*=\s*(\d+)", header).group(1))
+    words = re.search(r"\bWords\s*=\s*(\d+)\s*;", header)
+    if not words:
+        raise SystemExit("StackGuard::Words is no plain number in stack_guard.hpp any more: teach this script to read it")
+    return 4 * int(words.group(1))
 
 
-def attach_sites():
-    count = 0
-    for path in (ROOT / "src").rglob("*.cpp"):
-        relative = path.relative_to(ROOT / "src").as_posix()
-        if relative.startswith("recovery/") or relative == "platform/interrupts.cpp":
-            continue
-        count += path.read_text(encoding="utf-8", errors="replace").count("Interrupts::attach(")
-    return count
+def attached():
+    """Every interrupt the application's sources give a priority (Recovery is another image)."""
+    found = {}
+    for path in sorted((ROOT / "src").rglob("*.cpp")):
+        if not path.relative_to(ROOT / "src").as_posix().startswith("recovery/"):
+            found.update(sb.attached(path.read_text(encoding="utf-8", errors="replace")))
+    return found
 
 
 def main():
     elf = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / ".pio/build/firmware/firmware.elf"
+    if not elf.exists():
+        raise SystemExit(f"{elf} not found: build it first (pio run -e firmware)")
     listing = subprocess.run([tool("arm-none-eabi-objdump"), "-d", "--no-show-raw-insn", "-C", str(elf)],
                              capture_output=True, text=True, check=True).stdout
     table = symbols(elf)
+    if "_estack" not in table or "_ebss" not in table:
+        raise SystemExit(f"{elf} has no _estack or _ebss: not the application's image")
     graph = sb.Graph(listing)
     report = sb.budget(graph, stack=table["_estack"] - table["_ebss"], guard=guard_bytes(), root=sb.ROOT,
                        handlers=sb.INTERRUPTS, indirect=sb.INDIRECT)
     problems = sb.problems(report, sb.RESERVE)
-    sites = attach_sites()
-    if sites != sb.ATTACH_SITES:
-        problems.append(f"src/ attaches {sites} interrupt handlers, stack_budget.INTERRUPTS was written for {sb.ATTACH_SITES}")
+    sources = attached()
+    for irq in sorted(set(sources) | set(sb.ATTACHED)):
+        if sources.get(irq) != sb.ATTACHED.get(irq):
+            problems.append(f"{irq}: priority {sources.get(irq)} in src/, {sb.ATTACHED.get(irq)} in stack_budget.ATTACHED: "
+                            "bring INTERRUPTS and ATTACHED up to date")
     print(f"stack {report.stack} (_ebss {table['_ebss']:#x} to _estack {table['_estack']:#x}), guard {report.guard}")
     print(f"deepest chain from main {report.chain}:")
     for name in report.path:

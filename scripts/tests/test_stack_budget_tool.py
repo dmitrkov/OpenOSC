@@ -108,6 +108,37 @@ class Chains(unittest.TestCase):
         self.assertEqual(self.graph.link(r"^tail\(\)$", r"^gone\(\)$"), (1, 0))
 
 
+class Recursion(unittest.TestCase):
+    def test_a_function_that_calls_itself_is_a_cycle_but_a_loop_to_its_start_is_not(self):
+        graph = sb.Graph("08002000 <walk(int)>:\n 8002000:\tpush\t{r4, lr}\n 8002002:\tbl\t8002000 <walk(int)>\n"
+                         "\n08002010 <spin()>:\n 8002010:\tpush\t{r4, lr}\n 8002012:\tb.n\t8002010 <spin()>\n")
+        self.assertEqual(graph.cycles, {"walk(int)"})
+
+    def test_a_stack_pointer_taken_from_a_register_is_a_frame_of_unknown_size(self):
+        graph = sb.Graph("08002000 <array(int)>:\n 8002000:\tpush\t{r7, lr}\n 8002002:\tsub.w\tr3, sp, r2\n"
+                         " 8002006:\tmov\tsp, r3\n")
+        self.assertEqual(graph.dynamic, {"array(int)"})
+
+
+class Attached(unittest.TestCase):
+    SOURCE = """
+        Interrupts::attach(MDMA_IRQn, mdma);
+        if (line_==(1U<<15)) Interrupts::attach(EXTI15_10_IRQn,exti15,3); else Interrupts::attach(EXTI0_IRQn,exti0,3);
+        if (!Interrupts::attach(BDMA2_Channel1_IRQn, transmitted) ||
+            !Interrupts::attach(BDMA2_Channel2_IRQn, [] { if (owner_) owner_->receive(a, b); })) {
+        Interrupts::attach(TIM2_IRQn,capture,CapturePriority);
+        HAL_NVIC_SetPriority(OTG_HS_IRQn, 4, 0); // Control/data completions precede acquisition bookkeeping.
+    """
+
+    def test_every_attached_interrupt_is_read_with_its_priority(self):
+        self.assertEqual(sb.attached(self.SOURCE), {
+            "MDMA_IRQn": "5", "EXTI15_10_IRQn": "3", "EXTI0_IRQn": "3", "BDMA2_Channel1_IRQn": "5",
+            "BDMA2_Channel2_IRQn": "5", "TIM2_IRQn": "CapturePriority", "OTG_HS_IRQn": "4"})
+
+    def test_the_declaration_is_no_attachment(self):
+        self.assertEqual(sb.attached("bool Interrupts::attach(IRQn_Type irq, Handler handler, unsigned priority) {"), {})
+
+
 class Interrupts(unittest.TestCase):
     def setUp(self):
         self.graph = sb.Graph(LISTING)

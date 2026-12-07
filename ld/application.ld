@@ -69,7 +69,8 @@ SECTIONS {
     /DISCARD/ : { *(.comment) *(.note*) }
     /* main() and the main loop keep 42.7 KiB of the stack in their own frames; the rest is what a key, a
        command or a redraw may use, with interrupts on top. scripts/test_stack_budget.py measures it from
-       the linked image; this is the floor for the builds that do not run it. */
+       the linked ZT703S image; this is the floor for the builds that do not run it (ZT706S: the same
+       floor, its own chains not measured). */
     ASSERT(_ebss + 56320 < _estack, "Application leaves less than 55 KiB stack")
     ASSERT(ADDR(.runtime_vectors) == ORIGIN(RAM) && SIZEOF(.runtime_vectors) == 1024, "Runtime vectors must open DTCM")
     ASSERT(ADDR(.framebuffer) == 0x24000000, "Panel framebuffer address changed")
