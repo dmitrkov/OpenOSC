@@ -75,6 +75,10 @@ struct Preferences {
     uint8_t companionState = 0;
     bool companionPower() const { return companionState & 1; }
     void setCompanionPower(bool on) { companionState = uint8_t((companionState & ~1u) | (on ? 1u : 0u)); }
+    // Bit 7 (the fork's, fork #47): the module sent files when it last reported (companion::UploadState), so
+    // a file written while the module is off can be told to wait for it.
+    bool companionUpload() const { return companionState & 0x80; }
+    void setCompanionUpload(bool on) { companionState = uint8_t((companionState & ~0x80u) | (on ? 0x80u : 0u)); }
     GeneratorArrangement generatorArrangement; // The main GEN screen's blocks (default: frequency, preview, buttons).
     // Settings > Display > Swap CH1/CH2: 1 shows input CH1 as the on-screen CH2 and CH2 as CH1 in the
     // Scope view (plot::ChannelView); 0 (older files) as wired. In the padding after the 3-byte arrangement.

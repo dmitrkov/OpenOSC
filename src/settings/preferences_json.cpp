@@ -155,6 +155,8 @@ bool PreferencesJson::parse(const char *input, size_t bytes, Preferences &output
     // companion.power (bve#443): the Wireless Module as the user left it. Absent in older files, or not a
     // boolean: off, never a reason to refuse the file. Upstream's wifi_mode and installed are not kept.
     if (const auto power = root["companion"]["power"]; power.is<bool>()) candidate.setCompanionPower(power.as<bool>());
+    // companion.upload (fork #47): the module sent files when it last reported. As companion.power.
+    if (const auto upload = root["companion"]["upload"]; upload.is<bool>()) candidate.setCompanionUpload(upload.as<bool>());
     const auto timing = root["scope"].as<JsonObjectConst>();
     if (timing.containsKey("timebase_ns")) {
         if (timing.containsKey("timebase_us") || !number(timing,"timebase_ns",candidate.timebaseNs)) return false;
@@ -302,6 +304,7 @@ size_t PreferencesJson::encode(const Preferences &values, char *output, size_t c
     if (values.idle.wake != IdleSettings::Wake::Off) document["power"]["wake"] = IdleSettings::WakeKeys[unsigned(values.idle.wake)];
     document["usb"]["controller"] = usbControllers[values.usbController];
     if (values.companionPower()) document["companion"]["power"] = true; // Off: as older files (bve#443).
+    if (values.companionUpload()) document["companion"]["upload"] = true; // The fork's (fork #47).
     document["scope"]["timebase_ns"] = values.timebaseNs;
     auto channels = document["scope"].createNestedArray("millivolts_per_division");
     channels.add(values.millivolts[0]);

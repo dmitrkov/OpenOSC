@@ -1,5 +1,6 @@
 #pragma once
 #include "openosc/companion/protocol.hpp"
+#include "openosc/i18n/text_id.hpp"
 #include <cstdint>
 
 namespace openosc::companion {
@@ -24,7 +25,9 @@ public:
     static constexpr uint32_t SettleMs = 10000;
     // Asleep: off, or no reply (without a state saying sending is on, it is not woken again for files).
     enum class Phase : uint8_t { Asleep, Waking, Awake, Other }; // Other: stopping, Wireless SWD.
-    enum class Action : uint8_t { None, Wake, Sleep, Clock }; // Clock: ask the module for the time (#11).
+    // Clock: ask the module for the time (#11). Hint: tell that files wait for a module that is off (#47).
+    enum class Action : uint8_t { None, Wake, Sleep, Clock, Hint };
+    static constexpr uint32_t HintDelayMs = 3500; // Past the 3 s the notice of the file's own save shows.
     struct Input {
         uint32_t now;
         Phase phase;
@@ -38,6 +41,7 @@ public:
         bool transferring;  // The module reads the instrument's files (Flag::FileRequest).
         bool left;          // The user left the module on (Preferences::companionPower, bve#443).
         bool settling;      // `low` is not a verdict yet (BatteryGauge::companionSettled): the first seconds.
+        bool sends;         // It sent files when it last reported (Preferences::companionUpload).
     };
     Action poll(const Input &in) {
         // The link forgets the status when the module sleeps: the last state it reported awake stands.
@@ -52,12 +56,20 @@ public:
             wokenAt_ = in.now; // Left on (fork #52): woken as the user's, so never put back to sleep here.
             return Action::Wake;
         }
+        if (in.phase != Phase::Asleep || in.left) hintPending_ = false; // Woken, or left on again: it finds the file.
         switch (in.phase) {
         case Phase::Asleep: {
             quiet_ = false;
             const bool written = in.published != seen_;
             seen_ = in.published;
-            if (in.low || !in.left) return Action::None; // Turned off by the user: never woken (fork #47).
+            if (!in.left) { // Turned off by the user: never woken (fork #47). That its files wait is told once.
+                if (written && !hinted_ && !hintPending_ && sends(in.sends)) { hintPending_ = true; hintAt_ = in.now; }
+                if (!hintPending_ || uint32_t(in.now - hintAt_) < HintDelayMs) return Action::None;
+                hintPending_ = false;
+                hinted_ = true;
+                return Action::Hint;
+            }
+            if (in.low) return Action::None;
             if (written && uploadEnabled(known_)) {
                 retryMs_ = RetryMs; // A new file: a network may be there again.
                 return wake(in.now);
@@ -103,6 +115,9 @@ public:
     // The user's module has answered: its power is remembered as on (Preferences::companionPower, bve#443).
     // Not at the wake itself, which a module that is not fitted or is updating never answers.
     bool leftOn() const { return leftOn_; }
+    // What the settings keep as "the module sends files" (Preferences::companionUpload): its last report in
+    // this run; `before`, what they kept, until it reports.
+    bool sends(bool before) const { return known_ == UploadState::Unknown ? before : uploadEnabled(known_); }
 
 private:
     Action wake(uint32_t now) {
@@ -112,8 +127,17 @@ private:
         return Action::Wake;
     }
     bool started_ = false, quiet_ = false, awakeSeen_ = false, clockAsked_ = false, writtenAwake_ = false;
-    bool polled_ = false, leftOn_ = false;
+    bool polled_ = false, leftOn_ = false, hintPending_ = false, hinted_ = false;
     UploadState known_ = UploadState::Unknown;
-    uint32_t seen_ = 0, wokenAt_ = 0, awakeSince_ = 0, writtenAt_ = 0, retryMs_ = RetryMs, firstAt_ = 0;
+    uint32_t seen_ = 0, wokenAt_ = 0, awakeSince_ = 0, writtenAt_ = 0, retryMs_ = RetryMs, firstAt_ = 0, hintAt_ = 0;
 };
+// The Wireless Module menu's "Send files" row (developer 2026-12-07): what the module does with new files
+// while the link is on, and that the module is off otherwise: the row is where a user looks when files stop
+// arriving.
+constexpr i18n::TextId uploadRow(bool on, UploadState state) {
+    using T = i18n::TextId;
+    if (!on) return T::CompanionUploadModuleOff;
+    return state == UploadState::Pending ? T::CompanionUploadPending : state == UploadState::Empty ? T::On
+         : state == UploadState::Off ? T::Off : T::CompanionUpdateEsp; // Unknown: an older module.
+}
 } // namespace openosc::companion

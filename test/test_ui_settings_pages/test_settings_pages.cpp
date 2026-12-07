@@ -255,6 +255,34 @@ void test_companion_power_round_trip() {
     }
 }
 
+// companion.upload (fork #47): the module sent files when it last reported, kept so that a file written while
+// the module is off can be told to wait for it. Written only while set, beside or without companion.power;
+// not a boolean: off.
+void test_companion_upload_round_trip() {
+    Preferences values, decoded;
+    static char json[PreferencesJson::MaxBytes + 1];
+    values.setCompanionUpload(true);
+    TEST_ASSERT_TRUE(values.companionUpload());
+    TEST_ASSERT_FALSE(values.companionPower());
+    size_t bytes = PreferencesJson::encode(values, json, sizeof json);
+    TEST_ASSERT_GREATER_THAN_UINT(0, bytes);
+    TEST_ASSERT_NOT_NULL(std::strstr(json, "\"upload\""));
+    TEST_ASSERT_TRUE(PreferencesJson::parse(json, bytes, decoded));
+    TEST_ASSERT_TRUE(decoded.companionUpload());
+    TEST_ASSERT_FALSE(decoded.companionPower());
+    values.setCompanionPower(true);
+    values.setCompanionUpload(false);
+    TEST_ASSERT_TRUE(values.companionPower());
+    bytes = PreferencesJson::encode(values, json, sizeof json);
+    TEST_ASSERT_NULL(std::strstr(json, "\"upload\""));
+    TEST_ASSERT_TRUE(PreferencesJson::parse(json, bytes, decoded));
+    TEST_ASSERT_FALSE(decoded.companionUpload());
+    TEST_ASSERT_TRUE(decoded.companionPower());
+    const char odd[] = R"({"schema":1,"display":{"brightness":42},"companion":{"upload":1}})";
+    TEST_ASSERT_TRUE(PreferencesJson::parse(odd, sizeof odd - 1, decoded));
+    TEST_ASSERT_FALSE(decoded.companionUpload());
+}
+
 // A file as long as upstream 0.23.19 may write is read: bve#443 raised the limit from 4624 to 4704 bytes for
 // the room its companion object takes. A longer one is refused, as before.
 void test_a_settings_file_of_upstream_s_size_is_read() {
@@ -646,6 +674,7 @@ int main() {
     RUN_TEST(test_every_settings_page_in_every_language);
     RUN_TEST(test_dmm_function_memory_setting_round_trip);
     RUN_TEST(test_companion_power_round_trip);
+    RUN_TEST(test_companion_upload_round_trip);
     RUN_TEST(test_a_settings_file_of_upstream_s_size_is_read);
     RUN_TEST(test_adjustment_popups_setting_round_trip);
     RUN_TEST(test_scope_keep_zoom_setting_round_trip);

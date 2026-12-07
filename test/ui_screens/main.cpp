@@ -673,6 +673,24 @@ int main(int argc, char **argv) {
         } idleRows;
         view.properties(idleRows, 1);
         shot(display);
+        // Its "Send files" row with each of its own values (fork #47), then the notice of a file written
+        // while the module is off.
+        begin("companion-upload-row");
+        struct UploadRows final : ui::PropertyList {
+            const char *title() const override { return tr(TextId::MsgWirelessModule); }
+            unsigned count() const override { return 3; }
+            ui::PropertyKind kind(unsigned) const override { return ui::PropertyKind::Info; }
+            TextId nameId(unsigned) const override { return TextId::CompanionUpload; }
+            void value(unsigned row, char *out, size_t size) const override {
+                i18n::copy(out, size, row == 0 ? TextId::CompanionUploadPending : row == 1 ? TextId::CompanionUploadModuleOff : TextId::CompanionUpdateEsp);
+            }
+        } uploadRows;
+        view.properties(uploadRows, 0);
+        shot(display);
+        begin("notice-companion-off");
+        view.notify(Tooltip::Advisory, tr(TextId::MsgCompanionOffFilesWait), lv_tick_get());
+        shot(display);
+        view.service(lv_tick_get() + 10000);
         view.counter(false, "");
         fresh();
         view.measurement(state);

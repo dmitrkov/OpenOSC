@@ -17,7 +17,7 @@ namespace {
 // The module left on (fork #52), the battery's verdict in.
 UploadWake::Input in(uint32_t now, Phase phase, UploadState state, uint32_t published = 0, bool address = true,
                      bool low = false, bool clockNeeded = false, bool timeValid = false) {
-    return {now, phase, state, published, address, low, clockNeeded, timeValid, false, false, true, false};
+    return {now, phase, state, published, address, low, clockNeeded, timeValid, false, false, true, false, false};
 }
 UploadWake::Input off(UploadWake::Input input) { // The user turned the module off.
     input.left = false;
@@ -57,8 +57,10 @@ void test_a_module_the_user_turned_off_is_never_woken() {
     TEST_ASSERT_EQUAL(int(Action::None), int(wake.poll(off(in(3000, Phase::Other, UploadState::Pending)))));
     TEST_ASSERT_EQUAL(int(Action::None), int(wake.poll(off(in(4000, Phase::Asleep, UploadState::Unknown)))));
     TEST_ASSERT_EQUAL(int(Action::None), int(wake.poll(off(in(5000, Phase::Asleep, UploadState::Unknown, 1)))));
-    TEST_ASSERT_EQUAL(int(Action::None), int(wake.poll(off(in(5000 + UploadWake::RetryMs, Phase::Asleep, UploadState::Unknown, 1)))));
+    // Not woken: told once that its files wait (Action::Hint), and nothing after that.
+    TEST_ASSERT_EQUAL(int(Action::Hint), int(wake.poll(off(in(5000 + UploadWake::RetryMs, Phase::Asleep, UploadState::Unknown, 1)))));
     TEST_ASSERT_EQUAL(int(Action::None), int(wake.poll(off(in(5000 + UploadWake::MaxRetryMs, Phase::Asleep, UploadState::Unknown, 2)))));
+    TEST_ASSERT_EQUAL(int(Action::None), int(wake.poll(off(in(5000 + 2 * UploadWake::MaxRetryMs, Phase::Asleep, UploadState::Unknown, 2)))));
 }
 // Turned on again, it is woken for the next file as before: the file written while it was off is the
 // module's to find.
@@ -275,6 +277,106 @@ void test_a_module_woken_before_the_verdict_is_left_alone() {
     TEST_ASSERT_EQUAL(int(Action::None), int(wake.poll(in(2100, Phase::Waking, UploadState::Unknown))));
     TEST_ASSERT_EQUAL(int(Action::None), int(wake.poll(in(700000, Phase::Awake, UploadState::Empty))));
 }
+// "The module sends files" as the settings keep it (Preferences::companionUpload): its last report in this
+// run; until it reports, what was kept before. Asleep it reports nothing: the last report stands.
+void test_sending_is_kept_as_the_module_last_reported_it() {
+    UploadWake wake;
+    TEST_ASSERT_TRUE(wake.sends(true));
+    TEST_ASSERT_FALSE(wake.sends(false));
+    wake.poll(in(0, Phase::Awake, UploadState::Empty));
+    TEST_ASSERT_TRUE(wake.sends(false));
+    wake.poll(in(1000, Phase::Awake, UploadState::Pending));
+    TEST_ASSERT_TRUE(wake.sends(false));
+    wake.poll(in(2000, Phase::Awake, UploadState::Off));
+    TEST_ASSERT_FALSE(wake.sends(true));
+    wake.poll(off(in(3000, Phase::Asleep, UploadState::Unknown)));
+    TEST_ASSERT_FALSE(wake.sends(true));
+}
+// A file written while the module is off and sending was on waits for the module: told once in a run
+// (developer 2026-12-07), after the notice of the file's own save has had its 3 s.
+void test_a_file_written_while_the_module_is_off_is_told_once() {
+    UploadWake wake;
+    auto idle = off(in(100, Phase::Asleep, UploadState::Unknown));
+    idle.sends = true;
+    TEST_ASSERT_EQUAL(int(Action::None), int(wake.poll(idle)));
+    idle.now = 5000;
+    idle.published = 1;
+    TEST_ASSERT_EQUAL(int(Action::None), int(wake.poll(idle)));
+    idle.now = 5000 + UploadWake::HintDelayMs - 1;
+    TEST_ASSERT_EQUAL(int(Action::None), int(wake.poll(idle)));
+    idle.now = 5000 + UploadWake::HintDelayMs;
+    TEST_ASSERT_EQUAL(int(Action::Hint), int(wake.poll(idle)));
+    idle.now += 100;
+    TEST_ASSERT_EQUAL(int(Action::None), int(wake.poll(idle)));
+    idle.now = 60000;
+    idle.published = 2; // The next file: not again.
+    TEST_ASSERT_EQUAL(int(Action::None), int(wake.poll(idle)));
+    idle.now = 60000 + UploadWake::HintDelayMs;
+    TEST_ASSERT_EQUAL(int(Action::None), int(wake.poll(idle)));
+}
+// Sending reported on in this run, then the user turns the module off: told as well, whatever was kept.
+void test_the_hint_follows_the_state_reported_in_this_run() {
+    UploadWake wake;
+    wake.poll(in(0, Phase::Awake, UploadState::Empty));
+    wake.poll(off(in(1000, Phase::Other, UploadState::Empty))); // Stopping: the Power row.
+    wake.poll(off(in(2000, Phase::Asleep, UploadState::Unknown)));
+    TEST_ASSERT_EQUAL(int(Action::None), int(wake.poll(off(in(5000, Phase::Asleep, UploadState::Unknown, 1)))));
+    TEST_ASSERT_EQUAL(int(Action::Hint), int(wake.poll(off(in(5000 + UploadWake::HintDelayMs, Phase::Asleep, UploadState::Unknown, 1)))));
+}
+// A module that does not send files, or was never seen to: nothing to tell.
+void test_no_hint_when_the_module_does_not_send_files() {
+    UploadWake never;
+    never.poll(off(in(100, Phase::Asleep, UploadState::Unknown)));
+    never.poll(off(in(5000, Phase::Asleep, UploadState::Unknown, 1)));
+    TEST_ASSERT_EQUAL(int(Action::None), int(never.poll(off(in(5000 + UploadWake::HintDelayMs, Phase::Asleep, UploadState::Unknown, 1)))));
+    UploadWake switchedOff;
+    auto kept = off(in(0, Phase::Awake, UploadState::Off)); // Kept as on, but it reports sending off now.
+    kept.sends = true;
+    switchedOff.poll(kept);
+    kept.phase = Phase::Asleep;
+    kept.state = UploadState::Unknown;
+    kept.now = 2000;
+    switchedOff.poll(kept);
+    kept.now = 5000;
+    kept.published = 1;
+    switchedOff.poll(kept);
+    kept.now = 5000 + UploadWake::HintDelayMs;
+    TEST_ASSERT_EQUAL(int(Action::None), int(switchedOff.poll(kept)));
+}
+// The user turns the module on before the hint is due: dropped, the module finds the file. A file written
+// after it is turned off again is told.
+void test_the_hint_is_dropped_when_the_user_turns_the_module_on() {
+    UploadWake wake;
+    auto idle = off(in(100, Phase::Asleep, UploadState::Unknown));
+    idle.sends = true;
+    wake.poll(idle);
+    idle.now = 5000;
+    idle.published = 1;
+    wake.poll(idle);
+    auto waking = idle;
+    waking.now = 6000;
+    waking.phase = Phase::Waking; // F1.
+    TEST_ASSERT_EQUAL(int(Action::None), int(wake.poll(waking)));
+    idle.now = 5000 + UploadWake::HintDelayMs; // No reply: asleep again.
+    TEST_ASSERT_EQUAL(int(Action::None), int(wake.poll(idle)));
+    idle.now = 20000;
+    idle.published = 2;
+    TEST_ASSERT_EQUAL(int(Action::None), int(wake.poll(idle)));
+    idle.now = 20000 + UploadWake::HintDelayMs;
+    TEST_ASSERT_EQUAL(int(Action::Hint), int(wake.poll(idle)));
+}
+// The Wireless Module menu's "Send files" row (developer 2026-12-07): what the module does with new files
+// while it is on, and that it is off otherwise, whatever it last reported: after an update nothing is kept
+// yet, and the row is where a user looks when files stop arriving.
+void test_the_send_files_row() {
+    using T = openosc::i18n::TextId;
+    TEST_ASSERT_EQUAL(int(T::Off), int(uploadRow(true, UploadState::Off)));
+    TEST_ASSERT_EQUAL(int(T::On), int(uploadRow(true, UploadState::Empty)));
+    TEST_ASSERT_EQUAL(int(T::CompanionUploadPending), int(uploadRow(true, UploadState::Pending)));
+    TEST_ASSERT_EQUAL(int(T::CompanionUpdateEsp), int(uploadRow(true, UploadState::Unknown))); // An older module.
+    TEST_ASSERT_EQUAL(int(T::CompanionUploadModuleOff), int(uploadRow(false, UploadState::Unknown)));
+    TEST_ASSERT_EQUAL(int(T::CompanionUploadModuleOff), int(uploadRow(false, UploadState::Pending))); // A stale report.
+}
 
 int main() {
     UNITY_BEGIN();
@@ -303,5 +405,11 @@ int main() {
     RUN_TEST(test_a_quiet_wake_is_not_left_on_until_the_user_takes_it);
     RUN_TEST(test_a_low_battery_at_the_start_leaves_it_asleep);
     RUN_TEST(test_a_module_woken_before_the_verdict_is_left_alone);
+    RUN_TEST(test_sending_is_kept_as_the_module_last_reported_it);
+    RUN_TEST(test_a_file_written_while_the_module_is_off_is_told_once);
+    RUN_TEST(test_the_hint_follows_the_state_reported_in_this_run);
+    RUN_TEST(test_no_hint_when_the_module_does_not_send_files);
+    RUN_TEST(test_the_hint_is_dropped_when_the_user_turns_the_module_on);
+    RUN_TEST(test_the_send_files_row);
     return UNITY_END();
 }
