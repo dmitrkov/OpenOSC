@@ -17,6 +17,8 @@ public:
     enum Status : uint32_t { Configured = 1, UpdateTimeout = 2, Halted = 4, Stalled = 8 };
     // ResetRecord detail of an InitFailure when start() could not confirm the new settings.
     static constexpr uint32_t StartFailure = 0x57440001;
+    // ResetRecord detail of the InitFailure that SYSTem:RESet:TEST WATChdog leaves ("TEST", fork #41).
+    static constexpr uint32_t TestFailure = 0x54455354;
 
     // Takes IWDG1 over with our settings; if the update cannot be confirmed (SR), records why and
     // resets at once instead of running on unknown settings (fail closed).

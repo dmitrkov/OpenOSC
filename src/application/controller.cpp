@@ -20,6 +20,7 @@
 #include "openosc/ui/scope/column_cache.hpp"
 #include "openosc/platform/power.hpp"
 #include "openosc/platform/recovery_request.hpp"
+#include "openosc/platform/reset_report.hpp"
 #include "openosc/platform/clocks.hpp"
 #include "openosc/application/scpi_backend.hpp"
 #include "openosc/application/power_hold.hpp"
@@ -47,6 +48,19 @@ void ApplicationController::serviceMcuTemperature(uint32_t now) {
     }
 }
 
+namespace {
+// After an unexpected reset: "Unexpected reset: " and how the previous run ended in ResetReport's brief terms
+// (fork #41). False, nothing written, after an expected one. Its own frame: the report is not on the boot
+// notice's stack.
+[[gnu::noinline]] bool unexpectedReset(char *out, size_t size) {
+    const ResetReport report = ResetReport::of(boot_diagnostics);
+    if (!report.unexpected()) return false;
+    const int length = std::snprintf(out, size, "Unexpected reset: ");
+    report.brief(out + length, size - size_t(length));
+    return true;
+}
+} // namespace
+
 // The boot's first notice, the most important one. Its own frame: the texts are not on run()'s
 // stack under the main loop's deepest calls.
 [[gnu::noinline]] void ApplicationController::bootNotice(const PreferencesResult &applied) {
@@ -60,6 +74,11 @@ void ApplicationController::serviceMcuTemperature(uint32_t now) {
     else if (preferences_.repaired() && preferences_.restored()) view_.notify(Tooltip::Critical, tr(TextId::MsgBadSettingsArchivedBackupCopyRestored), Board::milliseconds());
     else if (preferences_.repaired()) view_.notify(Tooltip::Critical, tr(TextId::MsgBadSettingsArchivedDefaultsWritten), Board::milliseconds());
     else if (preferences_.restored()) view_.notify(Tooltip::Critical, tr(TextId::MsgSettingsRestoredFromABackupCopy), Board::milliseconds());
+    // The previous run ended in a failure or a watchdog reset (fork #41): its cause, in the terms of
+    // SYSTem:RESet? (not translated, as the About page's lines). In a reset loop it is what the screen shows.
+    // After the notices told once (a repaired disk or settings, which such an end may itself have caused),
+    // before those of every start. `result` is free for it: the notices above did not need it.
+    else if (unexpectedReset(result, sizeof result)) view_.notify(Tooltip::Critical, result, Board::milliseconds());
     // A worn NOR (fork #27), at each start: before the notices that may come at every start too.
     else if (NorWear::Summary wear; fs_.mounted() && fs_.device().wear(wear) && wear.warning())
         view_.notify(Tooltip::Critical, tr(TextId::MsgNorWearingOut), Board::milliseconds());
@@ -553,7 +572,7 @@ void ApplicationController::queuePlotSave(uint32_t now) {
 void ApplicationController::showSettings() {
     if (settingsMenu_.information()) {
         settingsInfo_.recovery = RecoveryRequest::recoveryVersion(recoveryVersion_) ? recoveryVersion_ : nullptr;
-        view_.information(settingsMenu_, settingsInfo_);
+        view_.information(settingsMenu_, settingsInfo_, &boot_diagnostics); // With how the previous run ended (fork #41).
         return;
     }
     char saved[96];

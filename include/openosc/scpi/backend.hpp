@@ -213,6 +213,15 @@ public:
     virtual bool recoveryInstalls() const { return false; }
     // Its version (SYST:RECovery:VERSion?, fork #39); false: it carries none (an older Recovery).
     virtual bool recoveryVersion(char (&/*version*/)[RecoveryInfo::VersionBytes]) const { return false; }
+    // SYST:RESet? (fork #41, ResetReport::text): this start's reset flags and the record the previous run
+    // left. 0: not told (a host).
+    virtual size_t resetReport(char *out, size_t size) const { if (size) *out = 0; return 0; }
+    // SYST:RESet:TEST (a USB session only): ends this run at once the way a real failure does, to learn on
+    // the instrument whether the record and the flags reach the next start. fault false: through the
+    // watchdog (an InitFailure record, detail Watchdog::TestFailure; the IWDG resets within its timeout);
+    // true: an undefined instruction (a Fault record with its address, then a software reset). Returns only
+    // when refused (shutting down, busy).
+    virtual bool resetTest(bool /*fault*/) { return false; }
     // MMEMory:UPLoad (a USB session only): a firmware image written into /openosc/UPDATE in chunks (the
     // session that began it owns it; endSession() cancels it). uploadData: offset 0 starts <name>, any other
     // continues it where it ended; uploadEnd checks and publishes it and gives its size and CRC-32 (zlib's).

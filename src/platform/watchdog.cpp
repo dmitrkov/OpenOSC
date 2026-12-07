@@ -1,6 +1,7 @@
 #include "openosc/platform/watchdog.hpp"
 #include "openosc/platform/diagnostics.hpp"
 #include "openosc/platform/reset_record.hpp"
+#include "openosc/platform/reset_report.hpp"
 #include "openosc/platform/system_reset.hpp"
 #include "stm32h7xx.h"
 
@@ -108,6 +109,11 @@ void Watchdog::terminalFeed() {
 uint32_t Watchdog::status() { return status_; }
 const WatchdogPolicy &Watchdog::policy() { return policy_; }
 
+// ResetReport names resetFlags' bits without the device header (host tests read it): the same bits.
+static_assert(ResetReport::Brownout == RCC_RSR_BORRSTF && ResetReport::Pin == RCC_RSR_PINRSTF &&
+              ResetReport::PowerOn == RCC_RSR_PORRSTF && ResetReport::Software == RCC_RSR_SFTRSTF &&
+              ResetReport::Watchdog == RCC_RSR_IWDG1RSTF && ResetReport::Window == RCC_RSR_WWDG1RSTF,
+              "ResetReport's flags are RCC_RSR's");
 void ResetDiagnostics::capture(bool consume) {
     boot_diagnostics.resetFlags = RCC->RSR;
     auto &r = ResetRecord::retained();

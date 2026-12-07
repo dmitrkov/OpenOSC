@@ -1,6 +1,7 @@
 #include "openosc/scpi/engine.hpp"
 #include "openosc/data/decimal.hpp"
 #include "openosc/platform/input.hpp"
+#include "openosc/platform/reset_report.hpp"
 #include "openosc/platform/stack_depth.hpp"
 #include <algorithm>
 #include <cstdio>
@@ -227,6 +228,20 @@ bool Engine::common(const Command &c) {
         if (!c.query || *c.argument) error(-108, c.query);
         else reply("%lu,%lu", static_cast<unsigned long>(4 * StackDepth::untouched()),
                    static_cast<unsigned long>(4 * StackDepth::painted()));
+    } else if (match("SYSTem:RESet")) { // Read-only (fork #41): flags,cause,source,pc,lr,cfsr,hfsr,detail,watchdog; cause 0: no record.
+        char text[ResetReport::TextBytes];
+        if (!c.query || *c.argument) error(-108, c.query);
+        else if (!backend_.resetReport(text, sizeof text)) error(-241, true);
+        else reply("%s", text);
+    } else if (match("SYSTem:RESet:TEST")) {
+        // WATChdog | FAULt (fork #41, a USB session only): ends the run as that failure does; there is no
+        // reply, the next start's SYSTem:RESet? tells whether its record and flags came through.
+        const bool fault = Header::word(c.argument, "FAULt");
+        if (c.query) error(-108, true);
+        else if (!*c.argument) error(-109);
+        else if (!fault && !Header::word(c.argument, "WATChdog")) error(-224);
+        else if (!usbSession()) error(-203);
+        else if (!backend_.resetTest(fault)) error(-221);
     } else if (match("SYSTem:RECovery:INSTall")) {
         if (c.query) { // Read-only: may this session install, and does the Recovery in flash install on request.
             reply("%u,%u", unsigned(usbSession()), unsigned(backend_.recoveryInstalls()));

@@ -1,4 +1,5 @@
 #pragma once
+#include "openosc/platform/diagnostics.hpp"
 #include "openosc/settings/preferences.hpp"
 #include "openosc/storage/nor_wear.hpp"
 #include "openosc/ui/components/elements.hpp"
@@ -24,7 +25,11 @@ public:
     SettingsView(lv_obj_t *parent, const MenuPalette &palette, MenuContent *content = nullptr) : content_(content), parent_(parent), palette_(palette) {}
     // The page's rows, the navigator's row on show; returns where its rows begin (for a choice list).
     int menu(const SettingsMenu &menu, const SettingsProperties &rows, const PropertyNavigator &navigator, const char *persistence);
-    void information(const SettingsMenu &menu, const DeviceInfo &info);
+    // run: this run's diagnostics, for the About page's line on how the previous run ended (fork #41,
+    // "Reset: IWDG stack 0", ResetReport::brief); nullptr: no line. A parameter read here, not a DeviceInfo
+    // member or a text of the caller's: the controller's members lie in main()'s frame and its settings
+    // frame under every page.
+    void information(const SettingsMenu &menu, const DeviceInfo &info, const volatile Diagnostics *run = nullptr);
 
 private:
     lv_obj_t *text(const char *value, int x, int y, int width = 280, unsigned size = 12);
