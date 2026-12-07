@@ -21,7 +21,9 @@ class ZeroCalibration final : public ZeroProcedure {
 public:
     // Up to one sample in 2048 may be an isolated bus glitch; it never enters the zero.
     static constexpr uint32_t SamplesPerPoint=262144,SettleMs=ZeroSampler::SettleMs,OutlierDivisor=ZeroSampler::OutlierDivisor,TotalMs=180000;
-    ZeroCalibration(ZeroStore &file,const ScopeCalibration &calibration) : file_(file),calibration_(calibration) {}
+    // sampler: the one the calibration procedures share (ZeroSampler).
+    ZeroCalibration(ZeroStore &file,const ScopeCalibration &calibration,ZeroSampler &sampler)
+        : file_(file),calibration_(calibration),sampler_(sampler) {}
     const char *title() const override { return tr(TextId::SoftwareZeroTitle); }
     const char *name() const override { return tr(TextId::SettingsSoftwareZero); }
     const char *requirement() const override { return tr(TextId::SoftwareZeroRequirement); }
@@ -41,7 +43,7 @@ private:
     void resetPoint(uint32_t now);
     ZeroStore &file_;
     const ScopeCalibration &calibration_;
-    ZeroSampler sampler_;
+    ZeroSampler &sampler_;
     ZeroProfile result_;
     uint32_t rangeDeadline_=0,totalDeadline_=0;
 };

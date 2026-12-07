@@ -7,6 +7,8 @@ namespace openosc::calibration {
 // node, after the analog path settled, gathered into a histogram per channel and judged around
 // its median (a real offset or signal moves the whole distribution, a bus glitch is one sample far
 // from it). The expected zero code is the frame's own metadata, which must stay the same.
+// The procedures share one sampler (DataAccess): one of them runs at a time, each resets it before
+// it measures, and three sets of histograms would take 4 KiB more of the RAM the stack lies in.
 class ZeroSampler {
 public:
     // An 8192-point two-channel trial needs a short enough sweep for the ADC's 1 MS/s minimum.

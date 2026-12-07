@@ -27,7 +27,8 @@ public:
     static constexpr uint32_t IterationSamples=32768,MeasurementMs=1250,ExpectedMeasurements=6,
         PointMs=(PwmSolver::MaximumIterations+MaximumUnsettled+1)*MeasurementMs,
         TotalMs=PwmProfile::Ranges*PwmProfile::Points*ExpectedMeasurements*MeasurementMs;
-    PwmZeroCalibration(ScopeCalibration &calibration,PwmFile &file) : calibration_(calibration),file_(file) {}
+    PwmZeroCalibration(ScopeCalibration &calibration,PwmFile &file,ZeroSampler &sampler)
+        : calibration_(calibration),file_(file),sampler_(sampler) {}
     const char *title() const override { return tr(TextId::HardwareZeroTitle); }
     const char *name() const override { return tr(TextId::HardwareZeroName); }
     // No measurement tells a DC input from an offset within MaximumShiftCodes: the user grounds them.
@@ -50,7 +51,7 @@ private:
     bool beginNode(uint32_t now);
     ScopeCalibration &calibration_;
     PwmFile &file_;
-    ZeroSampler sampler_;
+    ZeroSampler &sampler_;
     PwmSolver solvers_[2];
     PwmProfile result_;
     uint32_t pointDeadline_=0,totalDeadline_=0;

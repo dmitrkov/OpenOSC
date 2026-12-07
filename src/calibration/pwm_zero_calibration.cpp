@@ -9,6 +9,7 @@ void PwmZeroCalibration::begin(const ScopeRequest &original,uint16_t factoryCrc,
     original_=original; result_={}; result_.factoryCrc=factoryCrc;
     range_=point_=0; totalDeadline_=now+TotalMs;
     state_=State::Settling;
+    sampler_.reset(range_,IterationSamples,now); // Shared: nothing of the procedure before this one stays.
     if (factoryCrc!=calibration_.factory().crc()) state_=State::Uncalibrated;
     else beginNode(now);
 }

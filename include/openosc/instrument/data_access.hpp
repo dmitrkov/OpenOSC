@@ -476,8 +476,9 @@ class DataAccess : private calibration::ZeroInstrument, private generator::BusCl
     calibration::ScopeCalibration scopeCalibration_{calibration_};
     calibration::ZeroFile zeroFile_;
     calibration::PwmFile pwmFile_;
-    calibration::ZeroCalibration softwareZero_{zeroFile_,scopeCalibration_};
-    calibration::PwmZeroCalibration hardwareZero_{scopeCalibration_,pwmFile_};
+    calibration::ZeroSampler zeroSampler_; // Of the zero or gain zeroOperation_ runs: one at a time.
+    calibration::ZeroCalibration softwareZero_{zeroFile_,scopeCalibration_,zeroSampler_};
+    calibration::PwmZeroCalibration hardwareZero_{scopeCalibration_,pwmFile_,zeroSampler_};
     calibration::GainFile gainFile_;
     calibration::InterleaveFile interleaveFile_;
 #if OPENOSC_BOARD == 703
@@ -487,7 +488,7 @@ class DataAccess : private calibration::ZeroInstrument, private generator::BusCl
     const scope::InterleaveMatch *matchFor(const scope::FrameMetadata &metadata,
                                           const scope::FrontendSettings &frontend, const Rational &rate) const;
 #endif
-    calibration::GainCalibration gain_{scopeCalibration_,gainFile_};
+    calibration::GainCalibration gain_{scopeCalibration_,gainFile_,zeroSampler_};
     calibration::ZeroOperation zeroOperation_;
     uint32_t frontendGeneration_=0; // Of the offsets the running capture was configured with.
     bool zeroBlocked_=false;

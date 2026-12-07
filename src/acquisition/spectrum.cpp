@@ -92,25 +92,6 @@ __attribute__((noinline)) bool decimate(SpectrumStorage &s,const FrameView &fram
     return true;
 }
 }
-void Spectrum::window(SpectrumStorage &s,unsigned count,SpectrumWindow type) {
-    if (s.windowCount==count && s.cachedWindow==type) return;
-    s.windowCount=count; s.cachedWindow=type; s.weightSum=0;
-    for (unsigned i=0;i<count;++i) {
-        const double angle=2*Pi*i/(count-1);
-        const float weight=type==SpectrumWindow::Rectangular ? 1 : type==SpectrumWindow::Hann ? .5-.5*std::cos(angle) :
-            type==SpectrumWindow::Hamming ? .54-.46*std::cos(angle) : .42-.5*std::cos(angle)+.08*std::cos(2*angle);
-        s.weights[i]=weight; s.weightSum+=weight;
-    }
-    for (unsigned k=0;k<3;++k) { // Rotating by e^(-2 pi i k/count) a sample.
-        const double c=std::cos(2*Pi*k/count),d=-std::sin(2*Pi*k/count);
-        double re=0,im=0,zr=1,zi=0;
-        for (unsigned i=0;i<count;++i) {
-            re+=s.weights[i]*zr; im+=s.weights[i]*zi;
-            const double t=zr*c-zi*d; zi=zr*d+zi*c; zr=t;
-        }
-        s.windowBins[k][0]=float(re); s.windowBins[k][1]=float(im);
-    }
-}
 // CMSIS-DSP real FFT (v1.14.4, the algorithm family the factory firmware links): the packed
 // output keeps DC in [0], Nyquist in [1], then re/im pairs of bins 1..count/2-1.
 bool Spectrum::transform(SpectrumStorage &s,unsigned count) {
@@ -156,7 +137,10 @@ bool Spectrum::calculate(SpectrumStorage &s,const FrameView &frame,const Spectru
     }
     const auto &channel=metadata.channels[options.channel];
     const float offset=options.removeDc ? sum/count : channel.calibrated ? channel.zeroCode : 0;
-    for (unsigned i=0;i<count;++i) s.real[i]=(s.real[i]-offset)*s.weights[i];
+    for (unsigned i=0;i<count/2;++i) { // The window's two halves share a weight.
+        s.real[i]=(s.real[i]-offset)*s.weights[i];
+        s.real[count-1-i]=(s.real[count-1-i]-offset)*s.weights[i];
+    }
     if (!transform(s,count)) return false;
     auto &r=s.result;
     // Near the reduced Nyquist the filter cannot separate aliases, so that band is not shown.
