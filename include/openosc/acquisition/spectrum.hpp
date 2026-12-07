@@ -43,7 +43,7 @@ struct SpectrumStorage {
     float weightSum=0;
     float windowBins[3][2]{}; // The window's transform at bins 0..2 (re, im): an offset's share of them.
     float lobe[2]{}; // Bins 1, 2 without the offset's share (SpectrumPeak::lobe), averaged as amplitude.
-    float weight(unsigned i) const { return weights[i<windowCount/2 ? i : windowCount-1-i]; }
+    float weight(unsigned i) const { return weights[i<(windowCount+1)/2 ? i : windowCount-1-i]; }
 };
 class Spectrum {
 public:
@@ -51,6 +51,7 @@ public:
     // (options.averages); otherwise the mean restarts with it.
     static bool calculate(SpectrumStorage &,const FrameView &,const SpectrumOptions &,bool continuing=false);
     // The window's weights, their sum and its transform at bins 0..2, kept until count or type changes.
+    // count: Capacity at most.
     static void window(SpectrumStorage &,unsigned count,SpectrumWindow);
 private:
     static bool transform(SpectrumStorage &,unsigned);

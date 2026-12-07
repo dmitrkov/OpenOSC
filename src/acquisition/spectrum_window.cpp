@@ -9,7 +9,7 @@ void Spectrum::window(SpectrumStorage &s,unsigned count,SpectrumWindow type) {
     if (s.windowCount==count && s.cachedWindow==type) return;
     s.windowCount=count; s.cachedWindow=type; s.weightSum=0;
     // The angle runs to 2 pi at the last sample, so sample count-1-i has the weight of sample i.
-    for (unsigned i=0;i<count/2;++i) {
+    for (unsigned i=0;i<(count+1)/2;++i) { // An odd count's middle sample too.
         const double angle=2*Pi*i/(count-1);
         s.weights[i]=type==SpectrumWindow::Rectangular ? 1 : type==SpectrumWindow::Hann ? .5-.5*std::cos(angle) :
             type==SpectrumWindow::Hamming ? .54-.46*std::cos(angle) : .42-.5*std::cos(angle)+.08*std::cos(2*angle);

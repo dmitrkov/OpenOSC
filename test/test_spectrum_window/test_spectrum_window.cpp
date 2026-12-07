@@ -80,6 +80,19 @@ void test_window_bins() {
         }
     }
 }
+// An odd count has a middle sample of its own: Hann's peak, exactly one.
+void test_an_odd_count_keeps_its_middle_weight() {
+    constexpr unsigned Odd=Count-1;
+    storage.windowCount=0;
+    for (auto &weight:storage.weights) weight=-1; // Nothing of an earlier window stands in for it.
+    Spectrum::window(storage,Odd,SpectrumWindow::Hann);
+    TEST_ASSERT_EQUAL_FLOAT(1,storage.weight(Odd/2));
+    for (unsigned i=0;i<Odd;++i) {
+        const double a=2*Pi*i/(Odd-1);
+        TEST_ASSERT_FLOAT_WITHIN(1e-6f,float(.5-.5*std::cos(a)),storage.weight(i));
+    }
+    TEST_ASSERT_FLOAT_WITHIN(.02f,.5f*Odd-.5f,storage.weightSum); // c0 count - c1.
+}
 void test_the_window_is_kept_until_it_changes() {
     made(1);
     storage.weightSum=7; // A mark the same window leaves alone.
@@ -101,6 +114,7 @@ int main() {
     RUN_TEST(test_the_second_half_mirrors_the_first);
     RUN_TEST(test_weight_sum);
     RUN_TEST(test_window_bins);
+    RUN_TEST(test_an_odd_count_keeps_its_middle_weight);
     RUN_TEST(test_the_window_is_kept_until_it_changes);
     return UNITY_END();
 }
