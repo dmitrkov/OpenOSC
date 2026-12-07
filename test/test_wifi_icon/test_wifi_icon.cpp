@@ -47,7 +47,8 @@ void test_connected_with_an_address_or_a_client() {
     TEST_ASSERT_FALSE(ui::wifiConnected(true, Mode::Station, 0, 3)); // Clients of an earlier Access Point.
     TEST_ASSERT_TRUE(ui::wifiConnected(true, Mode::AccessPoint, 0, 1));
     TEST_ASSERT_FALSE(ui::wifiConnected(true, Mode::AccessPoint, 0, 0));
-    TEST_ASSERT_FALSE(ui::wifiConnected(true, Mode::AccessPoint, Connected, 0)); // A flag of the Station it was.
+    // The module sets the flag from its own address too (Network::ipv4 of the access point): not a client.
+    TEST_ASSERT_FALSE(ui::wifiConnected(true, Mode::AccessPoint, Connected, 0));
     TEST_ASSERT_FALSE(ui::wifiConnected(true, Mode::Off, Connected, 1));
     TEST_ASSERT_FALSE(ui::wifiConnected(false, Mode::Station, Connected, 0)); // Asleep: the last report says nothing.
     TEST_ASSERT_FALSE(ui::wifiConnected(false, Mode::AccessPoint, 0, 2));

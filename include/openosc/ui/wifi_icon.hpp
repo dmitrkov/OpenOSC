@@ -21,7 +21,8 @@ constexpr WifiIcon wifiIcon(bool linked, companion::Mode mode, uint8_t flags, in
     }
 }
 // Connected (fork #53): a Station with an address, an Access Point with a client. The icon then takes the
-// theme's accent, else its muted colour. Local only: as the icon, it says nothing of the Internet.
+// theme's accent, else its muted colour. Local only: as the icon, it says nothing of the Internet. An Access
+// Point reports Flag::Connected for its own address, so only its clients count.
 constexpr bool wifiConnected(bool linked, companion::Mode mode, uint8_t flags, uint8_t apClients) {
     using companion::Mode;
     if (!linked) return false;
