@@ -1,0 +1,85 @@
+#!/usr/bin/env python3
+"""Checks the stack budget of the ZT703S application after it is linked (scripts/stack_budget.py):
+
+    python scripts/test_stack_budget.py [.pio/build/firmware/firmware.elf]
+
+Prints the deepest chain from main, the interrupts' share and the margin above StackGuard, and fails
+when the margin is below the reserve or a table of stack_budget.py no longer matches the image.
+"""
+from pathlib import Path
+import os
+import re
+import shutil
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+import stack_budget as sb
+
+
+def tool(name):
+    packages = Path(os.environ.get("PLATFORMIO_CORE_DIR", Path.home() / ".platformio")) / "packages"
+    for folder in sorted(packages.glob("toolchain-gccarmnoneeabi*")):
+        for candidate in (folder / "bin" / name, folder / "bin" / (name + ".exe")):
+            if candidate.exists():
+                return str(candidate)
+    found = shutil.which(name)
+    if not found:
+        raise SystemExit(f"{name} not found: build the firmware with PlatformIO first")
+    return found
+
+
+def symbols(elf):
+    out = subprocess.run([tool("arm-none-eabi-nm"), str(elf)], capture_output=True, text=True, check=True).stdout
+    table = {}
+    for line in out.splitlines():
+        parts = line.split()
+        if len(parts) == 3:
+            table[parts[2]] = int(parts[0], 16)
+    return table
+
+
+def guard_bytes():
+    header = (ROOT / "include/openosc/platform/stack_guard.hpp").read_text(encoding="utf-8")
+    return 4 * int(re.search(r"\bWords\s*=\s*(\d+)", header).group(1))
+
+
+def attach_sites():
+    count = 0
+    for path in (ROOT / "src").rglob("*.cpp"):
+        relative = path.relative_to(ROOT / "src").as_posix()
+        if relative.startswith("recovery/") or relative == "platform/interrupts.cpp":
+            continue
+        count += path.read_text(encoding="utf-8", errors="replace").count("Interrupts::attach(")
+    return count
+
+
+def main():
+    elf = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / ".pio/build/firmware/firmware.elf"
+    listing = subprocess.run([tool("arm-none-eabi-objdump"), "-d", "--no-show-raw-insn", "-C", str(elf)],
+                             capture_output=True, text=True, check=True).stdout
+    table = symbols(elf)
+    graph = sb.Graph(listing)
+    report = sb.budget(graph, stack=table["_estack"] - table["_ebss"], guard=guard_bytes(), root=sb.ROOT,
+                       handlers=sb.INTERRUPTS, indirect=sb.INDIRECT)
+    problems = sb.problems(report, sb.RESERVE)
+    sites = attach_sites()
+    if sites != sb.ATTACH_SITES:
+        problems.append(f"src/ attaches {sites} interrupt handlers, stack_budget.INTERRUPTS was written for {sb.ATTACH_SITES}")
+    print(f"stack {report.stack} (_ebss {table['_ebss']:#x} to _estack {table['_estack']:#x}), guard {report.guard}")
+    print(f"deepest chain from main {report.chain}:")
+    for name in report.path:
+        if graph.frames[name] >= 64:
+            marks = (" [calls through a pointer]" if graph.indirect[name] else "") + (" [cycle]" if name in graph.cycles else "")
+            print(f"  {graph.frames[name]:6d}  {name[:110]}{marks}")
+    print(f"interrupts {report.interrupts}: " +
+          ", ".join(f"priority {level}: {size}" for level, size in sorted(report.levels.items())))
+    print(f"margin {report.margin}, reserve {sb.RESERVE}")
+    for problem in problems:
+        print("FAILED:", problem)
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
