@@ -228,6 +228,7 @@ void Link::accept(const Frame &frame, uint32_t now, InstrumentUsb &usb) {
         Status next{};
         next.mode = Mode(frame.data[1]); next.flags = frame.data[2]; next.idle = idleOf(frame.data[3]);
         next.upload = frame.command == Command::Status ? uploadState(frame.data[3]) : status_.upload; // Hello: not asked.
+        next.reported = frame.command == Command::Status;
         next.networks = frame.data[4] & NetworkCountMask;
         next.scpiSession = frame.data[4] & ScpiSession;
         next.developmentAvailable = frame.data[4] & DevelopmentAvailable;

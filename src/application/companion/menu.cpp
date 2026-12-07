@@ -128,9 +128,8 @@ public:
             const auto signals = link().signals();
             signalValue(item == WifiSignal ? signals.wifi : signals.ble, out, size);
         } else if (item == Upload) { // Also while the module is off: its files wait (fork #47).
-            const auto state = link().state(); // Waking, going to sleep, Wireless SWD: nothing yet.
-            if (state == Link::State::On || state == Link::State::Off || state == Link::State::Unavailable)
-                i18n::copy(out, size, companion::uploadRow(state == Link::State::On, status.upload));
+            const auto state = link().state();
+            i18n::copy(out, size, companion::uploadRow(state == Link::State::Off, state == Link::State::On && status.reported, status.upload));
         } else if (link().state() == Link::State::On || link().state() == Link::State::Debug) {
             switch (item) {
             case Network: std::snprintf(out, size, "%s", status.ssid); break;

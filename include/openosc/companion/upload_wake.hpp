@@ -48,10 +48,9 @@ public:
         if (in.phase == Phase::Awake && in.state != UploadState::Unknown) known_ = in.state;
         leftOn_ = in.phase == Phase::Awake && !quiet_;
         if (!started_) { // The instrument's start, once the battery's verdict is in.
-            if (!polled_) { polled_ = true; firstAt_ = in.now; }
+            if (!polled_) { polled_ = true; firstAt_ = in.now; seen_ = in.published; } // A file written while it waits counts.
             if (in.settling && uint32_t(in.now - firstAt_) < SettleMs) return Action::None;
             started_ = true;
-            seen_ = in.published;
             if (in.phase != Phase::Asleep || in.low || !in.left) return Action::None;
             wokenAt_ = in.now; // Left on (fork #52): woken as the user's, so never put back to sleep here.
             return Action::Wake;
@@ -63,14 +62,19 @@ public:
             const bool written = in.published != seen_;
             seen_ = in.published;
             if (!in.left) { // Turned off by the user: never woken (fork #47). That its files wait is told once.
-                if (written && !hinted_ && !hintPending_ && sends(in.sends)) { hintPending_ = true; hintAt_ = in.now; }
+                // Written now; or before it was turned off and not yet seen by it, or waiting at its last
+                // report. Not below the battery threshold: the Power row the hint points to would refuse.
+                const bool waiting = written || (writtenAwake_ && uint32_t(in.now - writtenAt_) < ScanWaitMs) ||
+                                     known_ == UploadState::Pending;
+                writtenAwake_ = false;
+                if (waiting && !in.low && !hinted_ && !hintPending_ && sends(in.sends)) { hintPending_ = true; hintAt_ = in.now; }
                 if (!hintPending_ || uint32_t(in.now - hintAt_) < HintDelayMs) return Action::None;
                 hintPending_ = false;
                 hinted_ = true;
                 return Action::Hint;
             }
             if (in.low) return Action::None;
-            if (written && uploadEnabled(known_)) {
+            if (written && sends(in.sends)) { // What it reported in this run, else at its last report before.
                 retryMs_ = RetryMs; // A new file: a network may be there again.
                 return wake(in.now);
             }
@@ -85,7 +89,10 @@ public:
             }
             if (in.state == UploadState::Pending) writtenAwake_ = false;
             if (in.inUse) quiet_ = false;
-            if (!quiet_) return Action::None;
+            if (!quiet_) { // The user's: files that wait are tried RetryMs after it was last on.
+                wokenAt_ = in.now;
+                return Action::None;
+            }
             if (!awakeSeen_) { awakeSeen_ = true; awakeSince_ = in.now; }
             const uint32_t awake = in.now - awakeSince_;
             if (in.clockNeeded && in.timeValid && !clockAsked_) return Action::Clock; // Until clockSent().
@@ -132,11 +139,12 @@ private:
     uint32_t seen_ = 0, wokenAt_ = 0, awakeSince_ = 0, writtenAt_ = 0, retryMs_ = RetryMs, firstAt_ = 0, hintAt_ = 0;
 };
 // The Wireless Module menu's "Send files" row (developer 2026-12-07): what the module does with new files
-// while the link is on, and that the module is off otherwise: the row is where a user looks when files stop
-// arriving.
-constexpr i18n::TextId uploadRow(bool on, UploadState state) {
+// once it has reported (Link::Status::reported), and that the module is off while it is: the row is where a
+// user looks when files stop arriving.
+constexpr i18n::TextId uploadRow(bool off, bool reported, UploadState state) {
     using T = i18n::TextId;
-    if (!on) return T::CompanionUploadModuleOff;
+    if (off) return T::CompanionUploadModuleOff;
+    if (!reported) return T::Count; // Waking, no reply, Wireless SWD, or on before its first Status: nothing yet.
     return state == UploadState::Pending ? T::CompanionUploadPending : state == UploadState::Empty ? T::On
          : state == UploadState::Off ? T::Off : T::CompanionUpdateEsp; // Unknown: an older module.
 }
