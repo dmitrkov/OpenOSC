@@ -51,24 +51,27 @@ private:
 };
 // The ms tick's part in a stall (fork #42). Watchdog::service records one only from a wait that still
 // services; the tick interrupt also sees a loop that services nothing and an interrupt that never returns,
-// and records the code it interrupted. Once a stall, and never over the loop's own record.
+// and records the code it interrupted, once a stall.
 class StallWatch {
 public:
-    // The tick at `now`: true once when feeding has stopped. recorded: the loop recorded this stall itself.
-    bool due(const WatchdogPolicy &policy, uint32_t now, bool recorded) {
-        if (noted_ || recorded || policy.halted() || policy.feeds(now)) return false;
-        noted_ = true;
+    // The tick at `now`: true once in a stall, which lasts while feeding is stopped. Feeding that resumed
+    // (progress later in the same pass) ends it, so a hang that follows is recorded anew.
+    bool due(const WatchdogPolicy &policy, uint32_t now) {
+        if (policy.halted()) return false;
+        if (policy.feeds(now)) { noted_ = false; return false; }
+        if (noted_) return false;
+        noted_ = recorded_ = true;
         return true;
     }
-    // The loop's next pass, after its heartbeat: the stall is over. True: the tick's record is to be taken back.
+    // The loop's next pass, after its heartbeat. True: a record of the tick's stands and is to be taken back.
     bool clear() {
-        const bool was = noted_;
-        noted_ = false;
+        const bool was = recorded_;
+        noted_ = recorded_ = false;
         return was;
     }
-    bool noted() const { return noted_; }
+    bool noted() const { return noted_; } // The tick recorded the stall that is going on.
 
 private:
-    volatile bool noted_ = false;
+    volatile bool noted_ = false, recorded_ = false;
 };
 } // namespace openosc

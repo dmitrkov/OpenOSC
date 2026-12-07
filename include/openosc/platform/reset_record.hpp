@@ -44,6 +44,11 @@ struct ResetRecord {
     static void forgetStall(volatile ResetRecord &r, Source source) {
         if (valid(r) && r.cause == uint32_t(Cause::Stall) && r.source == uint32_t(source)) r.magic = 0;
     }
+    // `source`'s sealed Assert record: a fault that follows while the failed assertion's heap is read does not
+    // replace it (fork #42). Inline only, as the fault handler needs it.
+    __attribute__((always_inline)) static inline bool asserted(const volatile ResetRecord &r, Source source) {
+        return r.magic == Magic && r.check == checksum(r) && r.cause == uint32_t(Cause::Assert) && r.source == uint32_t(source);
+    }
     // The other image's valid record: a Stall of `source`'s is not written over it (fork #41).
     static bool another(const volatile ResetRecord &r, Source source) { return valid(r) && r.source != uint32_t(source); }
 #if defined(__arm__) || defined(__thumb__)
@@ -57,7 +62,7 @@ struct ResetRecord {
 // lockup) still tells the stage it came in. Start: before the first pass. Only a marked word counts: the RAM is
 // random after a power-on. Recovery leaves the word alone.
 struct RunStage {
-    enum Stage : uint32_t { None, Start, Data, Remote, Service, Files, Display, Input, Shot, Render, Count };
+    enum Stage : uint32_t { None, Start, Data, Remote, Service, Files, Display, Input, Shot, Decode, Store, Render, Count };
     static constexpr uint32_t Address = ResetRecord::Address + sizeof(ResetRecord), Mark = 0x53540000; // "ST"
     static constexpr uint32_t word(Stage stage) { return Mark | stage; }
     static uint32_t stage(uint32_t word) {
@@ -66,6 +71,8 @@ struct RunStage {
 #if defined(__arm__) || defined(__thumb__)
     static volatile uint32_t &retained() { return *reinterpret_cast<volatile uint32_t *>(Address); }
     __attribute__((always_inline)) static inline void at(Stage stage) { retained() = word(stage); }
+    // A requested end of the run: what resets next (Recovery, the factory boot) is not this loop's stage.
+    static void clear() { retained() = 0; }
 #endif
 };
 static_assert(sizeof(ResetRecord) + sizeof(uint32_t) <= 0x40, "ResetRecord and RunStage must end below RecoveryRequest (0x2001FFC0)");

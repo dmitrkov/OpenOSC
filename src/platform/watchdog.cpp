@@ -18,6 +18,7 @@ constexpr uint32_t KeyStart = 0xcccc, KeyAccess = 0x5555, KeyRefresh = 0xaaaa;
 WatchdogPolicy policy_;
 uint32_t status_ = 0, fedAt_ = 0; // fedAt_: the ms tick of the last IWDG reload by service().
 StallWatch tickWatch_; // The tick interrupt's own note of a stall; it only reads status_.
+uint32_t tickPc_ = 0;  // The code the tick interrupted when it noted the stall.
 
 // Thread mode with interrupts enabled and unmasked by priority: the main loop or a wait inside it,
 // never an interrupt.
@@ -46,10 +47,12 @@ void record(ResetRecord::Cause cause, uint32_t pc, uint32_t detail, uint32_t lr 
     status_ |= Watchdog::Stalled; boot_diagnostics.watchdog = status_;
     // Not over the other image's record: Recovery keeps the application's failure for the application's next
     // start, and a wait of Recovery's that goes on would otherwise replace it and then take it back (fork #41).
-    // Nor over the tick's record of this stall, which has the interrupted code (set before this: the tick,
-    // which reads Stalled, never writes while this does).
-    if (tickWatch_.noted() || ResetRecord::another(ResetRecord::retained(), ThisImage)) return;
-    record(ResetRecord::Cause::Stall, uint32_t(caller), policy_.sinceProgress(now));
+    if (ResetRecord::another(ResetRecord::retained(), ThisImage)) return;
+    // The tick has noted this stall first as a rule (it is what moves `now`): the wait's caller is the record,
+    // the code the tick interrupted joins it as lr. Interrupts off: the tick writes the same record.
+    __disable_irq();
+    record(ResetRecord::Cause::Stall, uint32_t(caller), policy_.sinceProgress(now), tickWatch_.noted() ? tickPc_ : 0);
+    __enable_irq();
 }
 } // namespace
 
@@ -92,6 +95,7 @@ void Watchdog::service(uint32_t now, uintptr_t caller) {
 void Watchdog::heartbeat() {
     if (!threadContext()) return;
     policy_.heartbeat(HAL_GetTick());
+    __COMPILER_BARRIER(); // Stored before the tick's note is cleared, whatever the compiler would order.
     const bool ticked = tickWatch_.clear(); // After the heartbeat: the tick sees feeding and notes nothing new.
     if ((status_ & Stalled) || ticked) { // Progress after all, before the reset: the stall record no longer holds.
         status_ &= ~Stalled; boot_diagnostics.watchdog = status_;
@@ -108,19 +112,24 @@ void Watchdog::expect(uint32_t ms) {
 [[noreturn]] static void halted(ResetRecord::Cause cause, uint32_t detail) {
     status_ |= Watchdog::Halted; boot_diagnostics.watchdog = status_; // First: the tick writes no stall over this.
     policy_.halt();
+    __COMPILER_BARRIER(); // Both stored before the record is written.
     record(cause, 0, detail);
     while (true) __NOP();
 }
 [[noreturn]] void Watchdog::fatal(uint32_t error) { halted(ResetRecord::Cause::InitFailure, error); }
 [[noreturn]] void Watchdog::stackOverflow(uint32_t survivedWords) { halted(ResetRecord::Cause::StackOverflow, survivedWords); }
 void Watchdog::tick(uint32_t now, const uint32_t *frame) {
-    if (!(status_ & Configured) || !tickWatch_.due(policy_, now, status_ & (Stalled | Halted))) return;
-    if (ResetRecord::another(ResetRecord::retained(), ThisImage)) return;
+    // Running and not halted (a fatal end's own record stands; Halted is set before it is written).
+    if ((status_ & (Configured | Halted)) != Configured || !tickWatch_.due(policy_, now)) return;
     const bool readable = ExceptionFrame::readable(reinterpret_cast<uintptr_t>(frame));
-    record(ResetRecord::Cause::Stall, readable ? frame[6] : 0, policy_.sinceProgress(now), readable ? frame[5] : 0);
+    tickPc_ = readable ? frame[6] : 0;
+    if (ResetRecord::another(ResetRecord::retained(), ThisImage)) return;
+    record(ResetRecord::Cause::Stall, tickPc_, policy_.sinceProgress(now), readable ? frame[5] : 0);
 }
 [[noreturn]] void Watchdog::assertion(uintptr_t caller, uint32_t (*detail)()) {
     status_ |= Halted; boot_diagnostics.watchdog = status_; // The tick writes no stall over this.
+    policy_.halt(); // Should reading the detail never end, the watchdog ends it.
+    __COMPILER_BARRIER(); // Both stored before the record is written.
     record(ResetRecord::Cause::Assert, uint32_t(caller), 0);
     if (detail) record(ResetRecord::Cause::Assert, uint32_t(caller), detail());
     SystemReset::now();

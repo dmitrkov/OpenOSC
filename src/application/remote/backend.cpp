@@ -252,7 +252,8 @@ bool InstrumentBackend::resetTest(scpi::ResetTest test) {
     switch (test) {
     case scpi::ResetTest::Fault: __builtin_trap(); // An undefined instruction: HardFault_Handler records it and resets.
     case scpi::ResetTest::Hang: while (true) __NOP(); // Nothing services: the ms tick records it, the IWDG resets.
-    case scpi::ResetTest::Assert: LV_ASSERT(false); break; // LV_ASSERT_HANDLER: recorded, a reset at once.
+    // LV_ASSERT_HANDLER: recorded, a reset at once. The NULL check is one of the two kinds lv_conf.h enables.
+    case scpi::ResetTest::Assert: LV_ASSERT_NULL(static_cast<void *>(nullptr)) break;
     case scpi::ResetTest::Watchdog: break;
     }
     Watchdog::fatal(Watchdog::TestFailure);

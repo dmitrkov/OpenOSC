@@ -278,6 +278,7 @@ namespace {
             if (uiReady_) { view_.service(now); render(); }
         } else {
             if (InputService::take(input)) { onKeys(input.events,now); refreshSoftKeys(); } // Captions follow at once.
+            RunStage::at(RunStage::Decode);
             if (data_.parallel() && (!uiReady_ || state_.mode != MeasurementMode::Oscilloscope)) {
                 // A hidden trace has no display consumer, including in single-slot capture modes.
                 if (prefs_.scope.decoder.enabled && data_.frameHosts().demanding(now)) feedDecoder();
@@ -285,6 +286,7 @@ namespace {
             }
             if (prefs_.scope.decoder.enabled) serviceDecoder(now); // After input, USB and the instruments (plan §5.2).
             serviceDecoderCsv(now); // A file being saved: one bounded slice; nothing when none is.
+            RunStage::at(RunStage::Store);
             store(now);
             RunStage::at(RunStage::Render);
             if (uiReady_) {

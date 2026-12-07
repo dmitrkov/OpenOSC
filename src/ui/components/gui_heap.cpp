@@ -27,7 +27,7 @@ void *GuiHeap::spare(uint32_t bytes) {
 // LV_ASSERT_HANDLER (include/lv_conf.h, fork #42). LVGL's own handler spins: the watchdog then resets 4 s later
 // with no record. Here the assertion's place is recorded with the heap it failed on (a failed allocation is
 // the usual one), and the instrument restarts at once. Not inlined: the return address is the assertion's.
-extern "C" __attribute__((noinline)) void openosc_lv_assert(void) {
+extern "C" __attribute__((noinline, noreturn)) void openosc_lv_assert(void) {
     openosc::Watchdog::assertion(reinterpret_cast<uintptr_t>(__builtin_return_address(0)), []() -> uint32_t {
         openosc::MemorySnapshot heap;
         if (!openosc::GuiHeap::read(heap)) return 0;

@@ -110,6 +110,20 @@ void test_an_assertion_is_a_record_of_its_own() {
     TEST_ASSERT_TRUE(report.unexpected());
     TEST_ASSERT_EQUAL_STRING("SOFT assert 0804A1B2", brief(report));
 }
+// A fault while the failed assertion's heap is read does not replace the assertion's record: only this image's
+// sealed Assert record counts.
+void test_a_fault_after_an_assertion_keeps_the_assertion() {
+    const auto app = ResetRecord::Source::Application, recovery = ResetRecord::Source::Recovery;
+    ResetRecord r = left(app, ResetRecord::Cause::Assert);
+    TEST_ASSERT_TRUE(ResetRecord::asserted(r, app));
+    TEST_ASSERT_FALSE(ResetRecord::asserted(r, recovery));
+    const ResetRecord stall = left(app, ResetRecord::Cause::Stall);
+    TEST_ASSERT_FALSE(ResetRecord::asserted(stall, app));
+    r.pc ^= 1; // Unsealed: a record being written, or no record.
+    TEST_ASSERT_FALSE(ResetRecord::asserted(r, app));
+    r = {};
+    TEST_ASSERT_FALSE(ResetRecord::asserted(r, app));
+}
 // The main loop's stage word (RunStage) is RAM a power-on leaves random: only a marked, known stage counts.
 void test_the_stage_word_holds_only_a_marked_stage() {
     TEST_ASSERT_EQUAL_UINT32(RunStage::Display, RunStage::stage(RunStage::word(RunStage::Display)));
@@ -209,6 +223,7 @@ int main() {
     RUN_TEST(test_a_record_whose_flags_were_lost_still_names_its_cause);
     RUN_TEST(test_the_brief_text_is_cut_to_its_buffer);
     RUN_TEST(test_an_assertion_is_a_record_of_its_own);
+    RUN_TEST(test_a_fault_after_an_assertion_keeps_the_assertion);
     RUN_TEST(test_the_stage_word_holds_only_a_marked_stage);
     RUN_TEST(test_a_watchdog_reset_without_a_record_names_the_stage);
     return UNITY_END();

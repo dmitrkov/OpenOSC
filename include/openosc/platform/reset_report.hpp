@@ -61,8 +61,8 @@ struct ResetReport {
         default: break;
         }
         // A watchdog reset that recorded nothing: where the main loop was, when that is known.
-        static constexpr const char *const Stages[RunStage::Count] = {"", "start", "data", "remote", "service", "files",
-                                                                      "display", "input", "shot", "render"};
+        static constexpr const char *const Stages[RunStage::Count] = {"", "start", "data", "remote", "service", "files", "display",
+                                                                      "input", "shot", "decode", "store", "render"};
         if (!*why && (flags & (Watchdog | Window)) && stage > RunStage::None && stage < RunStage::Count)
             std::snprintf(why, sizeof why, "at %s", Stages[stage]);
         const int count = std::snprintf(out, size, "%s%s%s", reset, *reset && *why ? " " : "", *why || *reset ? why : "none");

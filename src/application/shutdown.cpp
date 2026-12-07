@@ -89,6 +89,7 @@ public:
     void notice(const char *text) override { a_.shutdownNotice(text, Board::milliseconds()); }
     void finish(ShutdownAction action) override {
         ResetRecord::forgetStall(ResetRecord::retained(), ResetRecord::Source::Application); // A requested end (fork #41).
+        RunStage::clear(); // Nor is a reset in Recovery or the factory boot after it this loop's stage (fork #42).
         if (action == ShutdownAction::PowerOff) PowerControl::powerOff();
         if (action == ShutdownAction::Restart) NVIC_SystemReset();
         RecoveryRequest::restart(a_.recoveryInstall_[0] ? a_.recoveryInstall_ : nullptr); // Recovery re-initialises the NOR itself and repairs the volume.
