@@ -255,6 +255,24 @@ void test_companion_power_round_trip() {
     }
 }
 
+// A file as long as upstream 0.23.19 may write is read: bve#443 raised the limit from 4624 to 4704 bytes for
+// the room its companion object takes. A longer one is refused, as before.
+void test_a_settings_file_of_upstream_s_size_is_read() {
+    constexpr size_t Upstream = 4704;
+    static char json[Upstream + 1];
+    const char head[] = R"({"schema":1,"display":{"brightness":41},"companion":{"power":true})";
+    std::memset(json, ' ', sizeof json);
+    std::memcpy(json, head, sizeof head - 1);
+    json[Upstream - 1] = '}';
+    Preferences decoded;
+    TEST_ASSERT_TRUE(PreferencesJson::parse(json, Upstream, decoded));
+    TEST_ASSERT_TRUE(decoded.companionPower());
+    TEST_ASSERT_EQUAL_UINT(41, decoded.brightness);
+    json[Upstream - 1] = ' ';
+    json[Upstream] = '}';
+    TEST_ASSERT_FALSE(PreferencesJson::parse(json, Upstream + 1, decoded));
+}
+
 // GitHub #395, #418: Settings > Display > Adjustment pop-ups, right after Swap CH1/CH2: Off, DMM, Scope or
 // Both, Off by default. Off leaves both keys out (older builds never see them); Both writes the Scope's key
 // as older builds did, which they read as both screens; a file without the DMM's key keeps that meaning.
@@ -628,6 +646,7 @@ int main() {
     RUN_TEST(test_every_settings_page_in_every_language);
     RUN_TEST(test_dmm_function_memory_setting_round_trip);
     RUN_TEST(test_companion_power_round_trip);
+    RUN_TEST(test_a_settings_file_of_upstream_s_size_is_read);
     RUN_TEST(test_adjustment_popups_setting_round_trip);
     RUN_TEST(test_scope_keep_zoom_setting_round_trip);
     RUN_TEST(test_scope_invert_scale_keys_setting_round_trip);

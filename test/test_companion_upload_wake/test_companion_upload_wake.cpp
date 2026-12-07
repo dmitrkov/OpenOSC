@@ -189,15 +189,41 @@ void test_the_start_waits_for_the_battery_s_verdict() {
     TEST_ASSERT_EQUAL(int(Action::Wake), int(wake.poll(left(in(2100, Phase::Asleep, UploadState::Unknown)))));
     TEST_ASSERT_EQUAL(int(Action::None), int(wake.poll(left(in(2200, Phase::Waking, UploadState::Unknown)))));
 }
-// A gauge that gives no verdict (its ADC did not start) does not hold the start for ever: SettleMs, past the
-// three windows of 2 s a verdict takes at most.
+// A gauge that gives no verdict (its ADC did not start) does not hold the start for ever: SettleMs from the
+// first pass of the main loop, where the gauge's windows begin too, however long the boot before it took.
 void test_the_start_does_not_wait_for_a_verdict_that_never_comes() {
     UploadWake wake;
-    auto early = left(in(UploadWake::SettleMs - 1, Phase::Asleep, UploadState::Unknown));
+    auto early = left(in(20000, Phase::Asleep, UploadState::Unknown)); // A slow boot: the disk check, the fonts.
     early.settling = true;
     TEST_ASSERT_EQUAL(int(Action::None), int(wake.poll(early)));
-    early.now = UploadWake::SettleMs;
+    early.now = 20000 + UploadWake::SettleMs - 1;
+    TEST_ASSERT_EQUAL(int(Action::None), int(wake.poll(early)));
+    early.now = 20000 + UploadWake::SettleMs;
     TEST_ASSERT_EQUAL(int(Action::Wake), int(wake.poll(early)));
+}
+// The power is remembered as on (Preferences::companionPower) once the user's module answers, as upstream
+// does (bve#443): a wake nothing answers (no module fitted, one that is updating) is not kept.
+void test_left_on_once_the_user_s_module_answers() {
+    UploadWake wake;
+    wake.poll(in(100, Phase::Waking, UploadState::Unknown)); // The Power row or F1.
+    TEST_ASSERT_FALSE(wake.leftOn());
+    wake.poll(in(3000, Phase::Asleep, UploadState::Unknown)); // No reply.
+    TEST_ASSERT_FALSE(wake.leftOn());
+    wake.poll(in(4000, Phase::Waking, UploadState::Unknown));
+    wake.poll(in(5000, Phase::Awake, UploadState::Unknown)); // Its Hello.
+    TEST_ASSERT_TRUE(wake.leftOn());
+    wake.poll(in(6000, Phase::Other, UploadState::Unknown)); // Stopping.
+    TEST_ASSERT_FALSE(wake.leftOn());
+}
+// A module the instrument woke to send files is not the user's until they take it over.
+void test_a_quiet_wake_is_not_left_on_until_the_user_takes_it() {
+    UploadWake wake;
+    wake.poll(in(0, Phase::Asleep, UploadState::Unknown));
+    wake.poll(in(1000, Phase::Awake, UploadState::Pending));
+    TEST_ASSERT_FALSE(wake.leftOn());
+    wake.user();
+    wake.poll(in(2000, Phase::Awake, UploadState::Pending));
+    TEST_ASSERT_TRUE(wake.leftOn());
 }
 // Below the threshold at the start: asleep, and not woken later in this run when the cell recovers (as a
 // module the threshold stopped stays asleep until woken).
@@ -241,6 +267,8 @@ int main() {
     RUN_TEST(test_the_start_wakes_a_module_left_on_and_keeps_it);
     RUN_TEST(test_the_start_waits_for_the_battery_s_verdict);
     RUN_TEST(test_the_start_does_not_wait_for_a_verdict_that_never_comes);
+    RUN_TEST(test_left_on_once_the_user_s_module_answers);
+    RUN_TEST(test_a_quiet_wake_is_not_left_on_until_the_user_takes_it);
     RUN_TEST(test_a_low_battery_at_the_start_leaves_it_asleep);
     RUN_TEST(test_a_module_woken_before_the_verdict_is_left_alone);
     return UNITY_END();

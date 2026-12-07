@@ -67,8 +67,9 @@ struct Preferences {
     // Startup output (GeneratorStartup): 0 off after power-up, 1 restore the last confirmed state;
     // generatorLastOutput is that state (1 on). A byte each, with companionState after them (bve#443).
     uint8_t generatorStartup = 0, generatorLastOutput = 0;
-    // The Wireless Module as the user left it (bve#443): bit 0 = its power, set by the Power row and the F1
-    // key; at the start a module left on is woken again (companion::UploadWake, fork #52). Upstream keeps
+    // The Wireless Module as the user left it (bve#443): bit 0 = its power, on once the user's module answers
+    // and off when the Power row or the F1 key puts it to sleep; at the start a module left on is woken
+    // again (companion::UploadWake, fork #52). Upstream keeps
     // the Wi-Fi mode in bits 1-2 and "a module is fitted" in bit 3; here the module keeps its own mode
     // (fork #9) and those bits stay 0.
     uint8_t companionState = 0;

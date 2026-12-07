@@ -379,8 +379,8 @@ bool ApplicationController::companionPower(uint32_t now) {
     }
     const bool on = !link.active();
     if (on ? link.start() : link.stop()) {
-        prefs_.setCompanionPower(on); // As the user left it (bve#443): the next start wakes a module left on.
-        changed(now);
+        // As the user left it (bve#443): off at once; on once the module answers (serviceCompanion).
+        if (!on && prefs_.companionPower()) { prefs_.setCompanionPower(false); changed(now); }
         return true;
     }
     view_.notify(Tooltip::Unavailable, tr(TextId::MsgCompanionCommandUnavailable), now);
@@ -440,6 +440,8 @@ void ApplicationController::serviceCompanion(uint32_t now, scpi::Engine &engine)
                                              status.scpiSession || status.signals.apClients != 0,
                                              bool(status.flags & Flag::FileRequest), prefs_.companionPower(),
                                              !battery_.companionSettled()});
+        // The next start wakes a module left on (bve#443, fork #52).
+        if (uploadWake.leftOn() && !prefs_.companionPower()) { prefs_.setCompanionPower(true); changed(now); }
         if (action == companion::UploadWake::Action::Wake) link.start(uploadWake.quiet()); // Left on: as the Power row.
         else if (action == companion::UploadWake::Action::Sleep) link.stop();
         else if (action == companion::UploadWake::Action::Clock && link.request(Command::Clock)) uploadWake.clockSent();

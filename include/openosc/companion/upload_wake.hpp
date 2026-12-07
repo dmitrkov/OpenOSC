@@ -19,14 +19,14 @@ public:
     static constexpr uint32_t RetryMs = 15 * 60 * 1000, MaxRetryMs = 4 * 60 * 60 * 1000, NoNetworkMs = 60000,
                               UnknownMs = 10000, MaxQuietMs = 10 * 60 * 1000, MaxTransferMs = 60 * 60 * 1000,
                               ScanWaitMs = 75000;
-    // The battery's verdict takes three windows of 2 s at most (BatteryGauge::LowWindows); a gauge that gives
-    // none does not hold the start past this.
+    // The battery's verdict takes three windows of 2 s at most (BatteryGauge::LowWindows) from the main loop's
+    // first pass, where this is first polled too; a gauge that gives none does not hold the start past this.
     static constexpr uint32_t SettleMs = 10000;
     // Asleep: off, or no reply (without a state saying sending is on, it is not woken again for files).
     enum class Phase : uint8_t { Asleep, Waking, Awake, Other }; // Other: stopping, Wireless SWD.
     enum class Action : uint8_t { None, Wake, Sleep, Clock }; // Clock: ask the module for the time (#11).
     struct Input {
-        uint32_t now; // Board::milliseconds(): since the instrument's start.
+        uint32_t now;
         Phase phase;
         UploadState state; // The module's status now (Unknown while asleep: Link forgets it).
         uint32_t published; // storage::publishedCount(): the files the module sends written so far.
@@ -42,8 +42,10 @@ public:
     Action poll(const Input &in) {
         // The link forgets the status when the module sleeps: the last state it reported awake stands.
         if (in.phase == Phase::Awake && in.state != UploadState::Unknown) known_ = in.state;
+        leftOn_ = in.phase == Phase::Awake && !quiet_;
         if (!started_) { // The instrument's start, once the battery's verdict is in.
-            if (in.settling && in.now < SettleMs) return Action::None;
+            if (!polled_) { polled_ = true; firstAt_ = in.now; }
+            if (in.settling && uint32_t(in.now - firstAt_) < SettleMs) return Action::None;
             started_ = true;
             seen_ = in.published;
             if (in.phase != Phase::Asleep || in.low) return Action::None;
@@ -99,6 +101,9 @@ public:
         retryMs_ = RetryMs;
     }
     bool quiet() const { return quiet_; }
+    // The user's module has answered: its power is remembered as on (Preferences::companionPower, bve#443).
+    // Not at the wake itself, which a module that is not fitted or is updating never answers.
+    bool leftOn() const { return leftOn_; }
 
 private:
     Action wake(uint32_t now) {
@@ -108,7 +113,8 @@ private:
         return Action::Wake;
     }
     bool started_ = false, quiet_ = false, awakeSeen_ = false, clockAsked_ = false, writtenAwake_ = false;
+    bool polled_ = false, leftOn_ = false;
     UploadState known_ = UploadState::Unknown;
-    uint32_t seen_ = 0, wokenAt_ = 0, awakeSince_ = 0, writtenAt_ = 0, retryMs_ = RetryMs;
+    uint32_t seen_ = 0, wokenAt_ = 0, awakeSince_ = 0, writtenAt_ = 0, retryMs_ = RetryMs, firstAt_ = 0;
 };
 } // namespace openosc::companion
