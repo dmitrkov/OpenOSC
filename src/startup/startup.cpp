@@ -108,18 +108,20 @@ void Default_Handler() {
     openosc::SystemReset::now();
 }
 // The stacked frame is read only within DTCM (ExceptionFrame): a corrupt stack pointer leaves PC/LR 0
-// and detail 1 instead of faulting again. Otherwise detail is the address the access faulted at, when the
-// core latched one (CFSR: BFARVALID or MMARVALID), else 0 (fork #41).
+// instead of faulting again. detail is the address the access faulted at when the core latched one (CFSR:
+// BFARVALID or MMARVALID; fork #41), with a corrupt stack pointer too, where it tells most; else 1 for a
+// frame that could not be read and 0 for one that could.
 __attribute__((used)) void fault_capture(uint32_t* frame, uint32_t lr) {
     const bool readable = openosc::ExceptionFrame::readable(reinterpret_cast<uintptr_t>(frame));
     const uint32_t pc = readable ? frame[6] : 0, stackedLr = readable ? frame[5] : 0;
     const uint32_t status = SCB->CFSR;
-    const uint32_t address = status & SCB_CFSR_BFARVALID_Msk ? SCB->BFAR : status & SCB_CFSR_MMARVALID_Msk ? SCB->MMFAR : 0;
+    const uint32_t latched = status & (SCB_CFSR_BFARVALID_Msk | SCB_CFSR_MMARVALID_Msk);
+    const uint32_t address = status & SCB_CFSR_BFARVALID_Msk ? SCB->BFAR : SCB->MMFAR;
     openosc::boot_diagnostics.stage = 0xdead;
     openosc::boot_diagnostics.faultPc = pc;
     openosc::boot_diagnostics.faultLr = lr;
     openosc::boot_diagnostics.faultCfsr = SCB->CFSR;
-    record(ResetRecord::Cause::Fault, pc, stackedLr, lr, readable ? address : 1);
+    record(ResetRecord::Cause::Fault, pc, stackedLr, lr, latched ? address : readable ? 0 : 1);
     openosc::SystemReset::now();
 }
 __attribute__((naked)) void HardFault_Handler() {
