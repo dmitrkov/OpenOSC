@@ -17,6 +17,7 @@ constexpr ResetRecord::Source ThisImage = ResetRecord::Source::Recovery;
 constexpr uint32_t KeyStart = 0xcccc, KeyAccess = 0x5555, KeyRefresh = 0xaaaa;
 WatchdogPolicy policy_;
 uint32_t status_ = 0, fedAt_ = 0; // fedAt_: the ms tick of the last IWDG reload by service().
+StallWatch tickWatch_; // The tick interrupt's own note of a stall; it only reads status_.
 
 // Thread mode with interrupts enabled and unmasked by priority: the main loop or a wait inside it,
 // never an interrupt.
@@ -33,9 +34,9 @@ void refreshWindow() {
     const uint32_t counter = WWDG1->CR;
     if ((counter & WWDG_CR_WDGA) && ((counter & WWDG_CR_T) <= (WWDG1->CFR & WWDG_CFR_W))) WWDG1->CR = WWDG_CR_T | WWDG_CR_WDGA;
 }
-void record(ResetRecord::Cause cause, uint32_t pc, uint32_t detail) {
+void record(ResetRecord::Cause cause, uint32_t pc, uint32_t detail, uint32_t lr = 0) {
     auto &r = ResetRecord::retained();
-    r.cause = uint32_t(cause); r.source = uint32_t(ThisImage); r.pc = pc; r.lr = 0; r.excReturn = 0;
+    r.cause = uint32_t(cause); r.source = uint32_t(ThisImage); r.pc = pc; r.lr = lr; r.excReturn = 0;
     r.cfsr = SCB->CFSR; r.hfsr = SCB->HFSR; r.detail = detail;
     ResetRecord::seal(r);
     __DSB();
@@ -45,7 +46,10 @@ void record(ResetRecord::Cause cause, uint32_t pc, uint32_t detail) {
     status_ |= Watchdog::Stalled; boot_diagnostics.watchdog = status_;
     // Not over the other image's record: Recovery keeps the application's failure for the application's next
     // start, and a wait of Recovery's that goes on would otherwise replace it and then take it back (fork #41).
-    if (!ResetRecord::another(ResetRecord::retained(), ThisImage)) record(ResetRecord::Cause::Stall, uint32_t(caller), policy_.sinceProgress(now));
+    // Nor over the tick's record of this stall, which has the interrupted code (set before this: the tick,
+    // which reads Stalled, never writes while this does).
+    if (tickWatch_.noted() || ResetRecord::another(ResetRecord::retained(), ThisImage)) return;
+    record(ResetRecord::Cause::Stall, uint32_t(caller), policy_.sinceProgress(now));
 }
 } // namespace
 
@@ -88,7 +92,8 @@ void Watchdog::service(uint32_t now, uintptr_t caller) {
 void Watchdog::heartbeat() {
     if (!threadContext()) return;
     policy_.heartbeat(HAL_GetTick());
-    if (status_ & Stalled) { // Progress after all, before the reset: the stall record no longer holds.
+    const bool ticked = tickWatch_.clear(); // After the heartbeat: the tick sees feeding and notes nothing new.
+    if ((status_ & Stalled) || ticked) { // Progress after all, before the reset: the stall record no longer holds.
         status_ &= ~Stalled; boot_diagnostics.watchdog = status_;
         ResetRecord::forgetStall(ResetRecord::retained(), ThisImage);
     }
@@ -101,13 +106,25 @@ void Watchdog::expect(uint32_t ms) {
 }
 // Never fed again: recorded, then reset by the watchdog (fatal, stackOverflow).
 [[noreturn]] static void halted(ResetRecord::Cause cause, uint32_t detail) {
+    status_ |= Watchdog::Halted; boot_diagnostics.watchdog = status_; // First: the tick writes no stall over this.
     policy_.halt();
-    status_ |= Watchdog::Halted; boot_diagnostics.watchdog = status_;
     record(cause, 0, detail);
     while (true) __NOP();
 }
 [[noreturn]] void Watchdog::fatal(uint32_t error) { halted(ResetRecord::Cause::InitFailure, error); }
 [[noreturn]] void Watchdog::stackOverflow(uint32_t survivedWords) { halted(ResetRecord::Cause::StackOverflow, survivedWords); }
+void Watchdog::tick(uint32_t now, const uint32_t *frame) {
+    if (!(status_ & Configured) || !tickWatch_.due(policy_, now, status_ & (Stalled | Halted))) return;
+    if (ResetRecord::another(ResetRecord::retained(), ThisImage)) return;
+    const bool readable = ExceptionFrame::readable(reinterpret_cast<uintptr_t>(frame));
+    record(ResetRecord::Cause::Stall, readable ? frame[6] : 0, policy_.sinceProgress(now), readable ? frame[5] : 0);
+}
+[[noreturn]] void Watchdog::assertion(uintptr_t caller, uint32_t (*detail)()) {
+    status_ |= Halted; boot_diagnostics.watchdog = status_; // The tick writes no stall over this.
+    record(ResetRecord::Cause::Assert, uint32_t(caller), 0);
+    if (detail) record(ResetRecord::Cause::Assert, uint32_t(caller), detail());
+    SystemReset::now();
+}
 void Watchdog::terminalFeed() {
     IWDG1->KR = KeyRefresh;
     refreshWindow();
@@ -128,8 +145,10 @@ void ResetDiagnostics::capture(bool consume) {
         boot_diagnostics.lastPc = r.pc; boot_diagnostics.lastLr = r.lr; boot_diagnostics.lastCfsr = r.cfsr;
         boot_diagnostics.lastHfsr = r.hfsr; boot_diagnostics.lastDetail = r.detail;
     }
+    boot_diagnostics.lastStage = RunStage::stage(RunStage::retained());
     if (!consume) return;
     r.magic = 0;
+    RunStage::at(RunStage::Start); // The application's run from here on.
     RCC->RSR |= RCC_RSR_RMVF;
     __DSB();
 }

@@ -14,20 +14,24 @@ namespace openosc {
 // across a reset is established on an instrument with SYSTem:RESet:TEST, not here.
 struct ResetReport {
     // The longest SYSTem:RESet? answer and brief text, with their terminators.
-    static constexpr size_t TextBytes = 100, BriefBytes = 24;
+    static constexpr size_t TextBytes = 112, BriefBytes = 24;
     // RCC_RSR's reset flags (vendor/cmsis/stm32h7b0xx.h, RCC_RSR_*RSTF_Pos).
     static constexpr uint32_t Brownout = 1u << 21, Pin = 1u << 22, PowerOn = 1u << 23, Software = 1u << 24,
                               Watchdog = 1u << 26, Window = 1u << 28;
     uint32_t flags, cause, source, pc, lr, cfsr, hfsr, detail, watchdog; // cause 0: no valid record.
+    uint32_t stage; // RunStage of the previous run, 0: unknown.
 
     static ResetReport of(const volatile Diagnostics &d) {
-        return {d.resetFlags, d.lastCause, d.lastSource, d.lastPc, d.lastLr, d.lastCfsr, d.lastHfsr, d.lastDetail, d.watchdog};
+        return {d.resetFlags, d.lastCause, d.lastSource, d.lastPc, d.lastLr, d.lastCfsr, d.lastHfsr, d.lastDetail, d.watchdog,
+                d.lastStage};
     }
-    // flags,cause,source,pc,lr,cfsr,hfsr,detail,watchdog (watchdog: this run's Watchdog::Status). All of it or
+    // flags,cause,source,pc,lr,cfsr,hfsr,detail,watchdog,stage (watchdog: this run's Watchdog::Status; stage: the
+    // previous run's RunStage, appended in fork #42). All of it or
     // nothing: 0 and an empty text when it does not fit.
     size_t text(char *out, size_t size) const {
-        const int count = std::snprintf(out, size, "0x%08lX,%lu,%lu,0x%08lX,0x%08lX,0x%08lX,0x%08lX,0x%08lX,%lu", wide(flags),
-                                        wide(cause), wide(source), wide(pc), wide(lr), wide(cfsr), wide(hfsr), wide(detail), wide(watchdog));
+        const int count = std::snprintf(out, size, "0x%08lX,%lu,%lu,0x%08lX,0x%08lX,0x%08lX,0x%08lX,0x%08lX,%lu,%lu", wide(flags),
+                                        wide(cause), wide(source), wide(pc), wide(lr), wide(cfsr), wide(hfsr), wide(detail), wide(watchdog),
+                                        wide(stage));
         if (count > 0 && size_t(count) < size) return size_t(count);
         if (size) *out = 0;
         return 0;
@@ -53,8 +57,14 @@ struct ResetReport {
         case ResetRecord::Cause::InitFailure: std::snprintf(why, sizeof why, "init %08lX", wide(detail)); break;
         case ResetRecord::Cause::Stall: std::snprintf(why, sizeof why, "stall %08lX", wide(pc)); break;
         case ResetRecord::Cause::StackOverflow: std::snprintf(why, sizeof why, "stack %lu", wide(detail)); break;
+        case ResetRecord::Cause::Assert: std::snprintf(why, sizeof why, "assert %08lX", wide(pc)); break;
         default: break;
         }
+        // A watchdog reset that recorded nothing: where the main loop was, when that is known.
+        static constexpr const char *const Stages[RunStage::Count] = {"", "start", "data", "remote", "service", "files",
+                                                                      "display", "input", "shot", "render"};
+        if (!*why && (flags & (Watchdog | Window)) && stage > RunStage::None && stage < RunStage::Count)
+            std::snprintf(why, sizeof why, "at %s", Stages[stage]);
         const int count = std::snprintf(out, size, "%s%s%s", reset, *reset && *why ? " " : "", *why || *reset ? why : "none");
         return count <= 0 || !size ? 0 : size_t(count) < size ? size_t(count) : size - 1;
     }

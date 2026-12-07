@@ -11,6 +11,7 @@ struct Diagnostics {
     uint32_t resetFlags;  // RCC_RSR at this image's start, before the application clears it.
     // The previous run's ResetRecord, when one validated (else zero).
     uint32_t lastCause, lastSource, lastPc, lastLr, lastCfsr, lastHfsr, lastDetail;
+    uint32_t lastStage;   // The previous run's RunStage when its word validated (else zero).
 };
 extern "C" volatile Diagnostics boot_diagnostics;
 

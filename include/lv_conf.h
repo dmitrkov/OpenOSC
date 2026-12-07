@@ -33,6 +33,11 @@ extern "C" {
 #endif
 void openosc_render_idle(void);
 void openosc_dma2d_reset(void);
+#ifdef OPENOSC_APPLICATION
+// A failed assertion is recorded and restarts the instrument (GuiHeap, fork #42); host builds keep LVGL's own.
+void openosc_lv_assert(void);
+#define LV_ASSERT_HANDLER openosc_lv_assert();
+#endif
 #ifdef __cplusplus
 }
 #endif

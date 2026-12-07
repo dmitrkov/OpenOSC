@@ -100,10 +100,17 @@ void Board::delay(uint32_t ms) {
     while (milliseconds() - start < ms) service();
 }
 }
-extern "C" void SysTick_Handler() {
-    HAL_IncTick();
 #ifdef OPENOSC_APPLICATION
+// The ms tick with its stacked exception frame: the watchdog records the code a stall was interrupted in
+// (fork #42). The handler runs on the main stack, whose pointer is the frame's address at entry. The
+// application only: Recovery's tick stays the plain one.
+extern "C" __attribute__((used)) void openosc_tick(const uint32_t *frame) {
+    HAL_IncTick();
+    openosc::Watchdog::tick(HAL_GetTick(), frame);
     openosc::InputService::tick(HAL_GetTick());
-#endif
 }
+extern "C" __attribute__((naked)) void SysTick_Handler() { __asm volatile("mov r0, sp\n b openosc_tick"); }
+#else
+extern "C" void SysTick_Handler() { HAL_IncTick(); }
+#endif
 extern "C" void HAL_Delay(uint32_t ms) { openosc::Board::delay(ms); }

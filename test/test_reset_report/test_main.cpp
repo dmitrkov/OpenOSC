@@ -9,14 +9,17 @@
 using openosc::Diagnostics;
 using openosc::ResetRecord;
 using openosc::ResetReport;
+using openosc::RunStage;
 
 namespace {
 constexpr uint32_t Brownout = 1u << 21, Pin = 1u << 22, PowerOn = 1u << 23, Software = 1u << 24, Watchdog = 1u << 26,
                    Window = 1u << 28;
 
 // A start with these reset flags after a run that left this record (None: no valid record).
-ResetReport run(uint32_t flags, ResetRecord::Cause cause = ResetRecord::Cause::None, uint32_t pc = 0, uint32_t detail = 0) {
+ResetReport run(uint32_t flags, ResetRecord::Cause cause = ResetRecord::Cause::None, uint32_t pc = 0, uint32_t detail = 0,
+                RunStage::Stage stage = RunStage::None) {
     Diagnostics d = {};
+    d.lastStage = stage;
     d.resetFlags = flags;
     d.lastCause = uint32_t(cause);
     d.lastSource = cause == ResetRecord::Cause::None ? 0 : uint32_t(ResetRecord::Source::Application);
@@ -46,7 +49,8 @@ void test_the_query_lists_the_flags_and_the_whole_record() {
     d.resetFlags = Software | Pin; d.lastCause = uint32_t(ResetRecord::Cause::Fault);
     d.lastSource = uint32_t(ResetRecord::Source::Application); d.lastPc = 0x0804a1b2; d.lastLr = 0x08051235;
     d.lastCfsr = 0x00008200; d.lastHfsr = 0x40000000; d.lastDetail = 0x20013b70; d.watchdog = 1;
-    const char *expected = "0x01400000,1,2,0x0804A1B2,0x08051235,0x00008200,0x40000000,0x20013B70,1";
+    d.lastStage = RunStage::Display;
+    const char *expected = "0x01400000,1,2,0x0804A1B2,0x08051235,0x00008200,0x40000000,0x20013B70,1,6";
     char text[ResetReport::TextBytes];
     TEST_ASSERT_EQUAL_UINT(std::strlen(expected), ResetReport::of(d).text(text, sizeof text));
     TEST_ASSERT_EQUAL_STRING(expected, text);
@@ -54,10 +58,11 @@ void test_the_query_lists_the_flags_and_the_whole_record() {
 void test_a_run_without_a_record_answers_cause_zero() {
     char text[ResetReport::TextBytes];
     run(Watchdog | Pin).text(text, sizeof text);
-    TEST_ASSERT_EQUAL_STRING("0x04400000,0,0,0x00000000,0x00000000,0x00000000,0x00000000,0x00000000,0", text);
+    TEST_ASSERT_EQUAL_STRING("0x04400000,0,0,0x00000000,0x00000000,0x00000000,0x00000000,0x00000000,0,0", text);
 }
 void test_the_longest_answer_fits_and_a_short_buffer_gets_nothing() {
-    const ResetReport all = {0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff};
+    const ResetReport all = {0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff,
+                             0xffffffff};
     char text[ResetReport::TextBytes];
     const size_t length = all.text(text, sizeof text);
     TEST_ASSERT_EQUAL_UINT(std::strlen(text), length);
@@ -94,6 +99,40 @@ void test_the_brief_text_without_a_record_is_the_reset_alone() {
     TEST_ASSERT_EQUAL_STRING("POWER", brief(run(Brownout | Pin)));
     TEST_ASSERT_EQUAL_STRING("PIN", brief(run(Pin)));
     TEST_ASSERT_EQUAL_STRING("none", brief(run(0)));
+}
+// A failed LVGL assertion (fork #42) is recorded and resets at once, where it spun until the watchdog's reset.
+void test_an_assertion_is_a_record_of_its_own() {
+    ResetRecord r = left(ResetRecord::Source::Application, ResetRecord::Cause::Assert);
+    TEST_ASSERT_TRUE(ResetRecord::valid(r));
+    r.cause = uint32_t(ResetRecord::Cause::Assert) + 1; ResetRecord::seal(r);
+    TEST_ASSERT_FALSE(ResetRecord::valid(r)); // No cause is known past it.
+    const auto report = run(Software | Pin, ResetRecord::Cause::Assert, 0x0804a1b2, 0x00400020);
+    TEST_ASSERT_TRUE(report.unexpected());
+    TEST_ASSERT_EQUAL_STRING("SOFT assert 0804A1B2", brief(report));
+}
+// The main loop's stage word (RunStage) is RAM a power-on leaves random: only a marked, known stage counts.
+void test_the_stage_word_holds_only_a_marked_stage() {
+    TEST_ASSERT_EQUAL_UINT32(RunStage::Display, RunStage::stage(RunStage::word(RunStage::Display)));
+    TEST_ASSERT_EQUAL_UINT32(RunStage::Start, RunStage::stage(RunStage::word(RunStage::Start)));
+    TEST_ASSERT_EQUAL_UINT32(RunStage::None, RunStage::stage(0));
+    TEST_ASSERT_EQUAL_UINT32(RunStage::None, RunStage::stage(0xffffffff));
+    TEST_ASSERT_EQUAL_UINT32(RunStage::None, RunStage::stage(RunStage::Display)); // Unmarked.
+    TEST_ASSERT_EQUAL_UINT32(RunStage::None, RunStage::stage(RunStage::Mark | RunStage::Count));
+}
+// A watchdog reset that left no record (a loop that never serviced, interrupts masked, a core lockup) still
+// tells where the main loop was. A record says more than the stage, and a requested restart needs neither.
+void test_a_watchdog_reset_without_a_record_names_the_stage() {
+    TEST_ASSERT_EQUAL_STRING("IWDG at display", brief(run(Watchdog | Pin, ResetRecord::Cause::None, 0, 0, RunStage::Display)));
+    TEST_ASSERT_EQUAL_STRING("IWDG at start", brief(run(Watchdog | Pin, ResetRecord::Cause::None, 0, 0, RunStage::Start)));
+    TEST_ASSERT_EQUAL_STRING("IWDG stall 08051234",
+                             brief(run(Watchdog | Pin, ResetRecord::Cause::Stall, 0x08051234, 3100, RunStage::Render)));
+    TEST_ASSERT_EQUAL_STRING("SOFT", brief(run(Software | Pin, ResetRecord::Cause::None, 0, 0, RunStage::Input)));
+    for (unsigned stage = RunStage::Start; stage < RunStage::Count; ++stage) {
+        char text[ResetReport::BriefBytes];
+        const size_t length = run(Window | Watchdog | Pin, ResetRecord::Cause::None, 0, 0, RunStage::Stage(stage)).brief(text, sizeof text);
+        TEST_ASSERT_GREATER_THAN_UINT(8, length); // "WWDG at " and a name.
+        TEST_ASSERT_LESS_THAN_UINT(ResetReport::BriefBytes - 1, length); // Not cut.
+    }
 }
 void test_a_record_whose_flags_were_lost_still_names_its_cause() {
     TEST_ASSERT_EQUAL_STRING("stack 0", brief(run(0, ResetRecord::Cause::StackOverflow)));
@@ -169,5 +208,8 @@ int main() {
     RUN_TEST(test_the_brief_text_without_a_record_is_the_reset_alone);
     RUN_TEST(test_a_record_whose_flags_were_lost_still_names_its_cause);
     RUN_TEST(test_the_brief_text_is_cut_to_its_buffer);
+    RUN_TEST(test_an_assertion_is_a_record_of_its_own);
+    RUN_TEST(test_the_stage_word_holds_only_a_marked_stage);
+    RUN_TEST(test_a_watchdog_reset_without_a_record_names_the_stage);
     return UNITY_END();
 }
