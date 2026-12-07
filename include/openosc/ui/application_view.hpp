@@ -126,7 +126,7 @@ public:
     void reserveMenuPages();
     void settings(const ui::SettingsMenu &menu, const ui::SettingsProperties &rows, const ui::PropertyNavigator &navigator,
                   const char *persistence);
-    void information(const ui::SettingsMenu &menu, const DeviceInfo &info);
+    void information(const ui::SettingsMenu &menu, const DeviceInfo &info, const volatile Diagnostics *run = nullptr);
     void images(const ui::ImageList &images);
     void imagePreview(const char *name,const uint16_t *pixels, bool fullSize = false, const char *keys = "");
     // The saved DMM sessions (GitHub #144): their list, and one's trend in the menu box, titled with

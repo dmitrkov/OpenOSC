@@ -1,21 +1,28 @@
 #include "openosc/ui/settings/view.hpp"
 #include "openosc/i18n/text.hpp"
 #include "openosc/board/current.hpp"
+#include "openosc/platform/reset_report.hpp"
 #include <cstdio>
 
 #ifndef OPENOSC_VERSION
 #define OPENOSC_VERSION "development"
 #endif
 namespace openosc::ui {
-void SettingsView::information(const SettingsMenu &menu, const DeviceInfo &info) {
+void SettingsView::information(const SettingsMenu &menu, const DeviceInfo &info, const volatile Diagnostics *run) {
     breadcrumb(menu);
     if (menu.page() == SettingsPage::About) {
+        // Five lines at the storage page's pitch: the fifth does not fit under the four at 28 pixels.
         text("OpenOSC " OPENOSC_VERSION, 12, 54, 280, 14);
-        text(board::Current::AboutText, 12, 82, 280, 14);
-        text("LVGL 9.6.0", 12, 110);
-        char recovery[48];
-        if (info.recovery) std::snprintf(recovery, sizeof recovery, "Recovery %s", info.recovery);
-        text(info.recovery ? recovery : tr(TextId::AboutRecoveryUnknown), 12, 138); // Fork #39.
+        text(board::Current::AboutText, 12, 80, 280, 14);
+        text("LVGL 9.6.0", 12, 104);
+        char line[48]; // One line at a time: text() copies it.
+        if (info.recovery) std::snprintf(line, sizeof line, "Recovery %s", info.recovery);
+        text(info.recovery ? line : tr(TextId::AboutRecoveryUnknown), 12, 128); // Fork #39.
+        if (run) { // How the previous run ended (fork #41): "Reset: IWDG stack 0".
+            const int head = std::snprintf(line, sizeof line, "Reset: ");
+            ResetReport::of(*run).brief(line + head, sizeof line - size_t(head));
+            text(line, 12, 152);
+        }
         return;
     }
     char value[96];

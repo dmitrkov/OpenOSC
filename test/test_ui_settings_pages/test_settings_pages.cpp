@@ -6,6 +6,7 @@
 // With OPENOSC_SCREENSHOTS=<directory>, every page is also written there as settings-<code>-<n>.bmp.
 #include "openosc/i18n/text.hpp"
 #include "openosc/platform/input.hpp"
+#include "openosc/platform/reset_report.hpp"
 #include "openosc/settings/preferences_json.hpp"
 #include "openosc/ui/components/menu_palette.hpp"
 #include "openosc/ui/components/text_fit.hpp"
@@ -110,7 +111,13 @@ void page(ui::SettingsMenu &settings, const Preferences &prefs, const ui::MenuPa
             failing.recovery = "0.23.188-dk.999-abcdefghijklmno"; // 31 characters and the NUL.
             for (const DeviceInfo *info : {&unprotected, &worn, &failing}) {
                 lv_obj_clean(menu);
-                ui::SettingsView(menu, palette).information(settings, *info);
+                // With it, how the previous run ended (fork #41), the longest ResetReport::brief: "Reset:
+                // POWER stack 4294967295" (RCC_RSR PORRSTF, a StackOverflow record).
+                openosc::Diagnostics run = {};
+                run.resetFlags = openosc::ResetReport::PowerOn;
+                run.lastCause = uint32_t(openosc::ResetRecord::Cause::StackOverflow);
+                run.lastDetail = 0xffffffff;
+                ui::SettingsView(menu, palette).information(settings, *info, info == &failing ? &run : nullptr);
                 std::snprintf(where, sizeof where, "%s %s state %u", i18n::code(i18n::language()), settings.title(),
                               unsigned(info == &unprotected ? 0 : info == &worn ? 1 : 2));
                 shot(where);

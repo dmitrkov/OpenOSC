@@ -10,6 +10,7 @@
 #include "openosc/platform/clocks.hpp"
 #include "openosc/platform/usb_trace.hpp"
 #include "openosc/platform/recovery_request.hpp"
+#include "openosc/platform/reset_record.hpp"
 #include "openosc/ui/editors/confirmation.hpp"
 #include "openosc/usb/instrument_usb.hpp"
 #if defined(__arm__)
@@ -87,6 +88,7 @@ public:
     bool restoreAddressing() override { const bool done = a_.nor_.restoreLegacyAddressing(); Watchdog::progress(); return done; }
     void notice(const char *text) override { a_.shutdownNotice(text, Board::milliseconds()); }
     void finish(ShutdownAction action) override {
+        ResetRecord::forgetStall(ResetRecord::retained(), ResetRecord::Source::Application); // A requested end (fork #41).
         if (action == ShutdownAction::PowerOff) PowerControl::powerOff();
         if (action == ShutdownAction::Restart) NVIC_SystemReset();
         RecoveryRequest::restart(a_.recoveryInstall_[0] ? a_.recoveryInstall_ : nullptr); // Recovery re-initialises the NOR itself and repairs the volume.

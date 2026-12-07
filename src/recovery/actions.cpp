@@ -4,6 +4,7 @@
 #include "openosc/platform/input.hpp"
 #include "openosc/platform/handoff.hpp"
 #include "openosc/platform/power.hpp"
+#include "openosc/platform/reset_record.hpp"
 
 namespace openosc {
 void RecoveryController::filesKey(uint32_t key) {
@@ -116,6 +117,8 @@ void RecoveryController::perform() {
             message("STORAGE ERROR", "CANNOT FINISH DISK OPERATIONS");
             return;
         }
+        // A requested end: a stall of the steps above that went on is not told to the application (fork #41).
+        ResetRecord::forgetStall(ResetRecord::retained(), ResetRecord::Source::Recovery);
         if (action_ == Action::Launch) Handoff::jump(layout::VectorBase);
         if (action_ == Action::PowerOff) PowerControl::powerOff();
     }

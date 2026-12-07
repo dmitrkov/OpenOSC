@@ -35,6 +35,15 @@ struct ResetRecord {
         if (faulted) r.magic = 0;
         return faulted;
     }
+    // A requested end of `source`'s run (a power off, a restart, a start of the other image) is no failure: a
+    // Stall it recorded while a slow step went on (a NOR wait past WatchdogPolicy::StallMs that then
+    // succeeded) is taken back, as the main loop's next pass would have (fork #41). Nothing else is: the
+    // application's failure that Recovery carries to the application's next start stays.
+    static void forgetStall(volatile ResetRecord &r, Source source) {
+        if (valid(r) && r.cause == uint32_t(Cause::Stall) && r.source == uint32_t(source)) r.magic = 0;
+    }
+    // The other image's valid record: a Stall of `source`'s is not written over it (fork #41).
+    static bool another(const volatile ResetRecord &r, Source source) { return valid(r) && r.source != uint32_t(source); }
 #if defined(__arm__) || defined(__thumb__)
     static volatile ResetRecord &retained() { return *reinterpret_cast<volatile ResetRecord *>(Address); }
 #else

@@ -18,6 +18,8 @@
 #include <strings.h>
 #include "openosc/storage/open_readers.hpp"
 #include "openosc/platform/recovery_request.hpp"
+#include "openosc/platform/reset_report.hpp"
+#include "openosc/platform/watchdog.hpp"
 #include "openosc/companion/link.hpp"
 
 namespace openosc {
@@ -233,12 +235,23 @@ bool InstrumentBackend::remote(bool value) { return application_.setRemote(value
 // name of the image Recovery installs ("": its menu).
 bool InstrumentBackend::leaveForRecovery(const char *install) {
     auto &a=application_;
-    if (a.recoveryPending_ || a.shutdown_!=ShutdownAction::None || a.shots_.busy() || a.data_.zeroBusy()) return false;
+    if (leaving()) return false;
     std::snprintf(a.recoveryInstall_, sizeof a.recoveryInstall_, "%s", install ? install : "");
     a.recoveryPending_=true; a.recoveryAt_=Board::milliseconds()+250;
     return true;
 }
+bool InstrumentBackend::leaving() const {
+    const auto &a = application_;
+    return a.recoveryPending_ || a.shutdown_!=ShutdownAction::None || a.shots_.busy() || a.data_.zeroBusy();
+}
 bool InstrumentBackend::recovery() { return leaveForRecovery(nullptr); }
+size_t InstrumentBackend::resetReport(char *out, size_t size) const { return ResetReport::of(boot_diagnostics).text(out, size); }
+// Nothing is saved or unmounted first: the test ends the run as a failure would (fork #41).
+bool InstrumentBackend::resetTest(bool fault) {
+    if (leaving()) return false;
+    if (fault) __builtin_trap(); // An undefined instruction: HardFault_Handler records it and resets.
+    Watchdog::fatal(Watchdog::TestFailure);
+}
 bool InstrumentBackend::recoveryInstalls() const { return RecoveryRequest::installSupported(); }
 bool InstrumentBackend::recoveryVersion(char (&version)[RecoveryInfo::VersionBytes]) const {
     return RecoveryRequest::recoveryVersion(version);

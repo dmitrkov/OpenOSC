@@ -96,6 +96,8 @@ public:
     int recoveryInstall(const char *name) override;
     bool recoveryInstalls() const override;
     bool recoveryVersion(char (&version)[RecoveryInfo::VersionBytes]) const override;
+    size_t resetReport(char *out, size_t size) const override;
+    bool resetTest(bool fault) override;
     int uploadData(const char *name, uint32_t offset, const uint8_t *data, size_t size) override;
     int uploadEnd(uint32_t &bytes, uint32_t &crc) override;
     uint32_t coreMhz() const override;
@@ -126,6 +128,7 @@ public:
 private:
     bool configure(const ScopeRequest &request, bool level); // configureScope and setTrigger: LevelIntent.
     bool leaveForRecovery(const char *install); // SYST:REC (nullptr) and SYST:REC:INST (the image's name).
+    bool leaving() const; // A shutdown, a Recovery start, a screenshot or a zero calibration is under way.
     // SOUR:ARB:DATA's block, decoded into the generator's stage as it comes (remote/arbitrary.cpp).
     struct ArbitraryStage {
         const void *owner = nullptr; // The session whose block is staged (none: no stage of this backend's).

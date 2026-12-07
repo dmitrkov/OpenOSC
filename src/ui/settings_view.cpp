@@ -90,9 +90,9 @@ void ApplicationView::settings(const ui::SettingsMenu &menu, const ui::SettingsP
     const int top=ui::SettingsView(menu_, menuPalette_, &menuContent_).menu(menu, rows, navigator, persistence);
     choice(rows, navigator, top - 4);
 }
-void ApplicationView::information(const ui::SettingsMenu &menu, const DeviceInfo &info) {
+void ApplicationView::information(const ui::SettingsMenu &menu, const DeviceInfo &info, const volatile Diagnostics *run) {
     menuFrame(menu.titleId(), false, false, true);
-    ui::SettingsView(menu_, menuPalette_).information(menu, info);
+    ui::SettingsView(menu_, menuPalette_).information(menu, info, run);
 }
 const ui::MenuPalette *ApplicationView::menuKeys() const {
     return menuContrast_ == MenuContrast::High && menu_ && !lv_obj_is_hidden(menu_) ? &menuPalette_ : nullptr;

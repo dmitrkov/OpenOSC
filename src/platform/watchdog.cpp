@@ -1,6 +1,7 @@
 #include "openosc/platform/watchdog.hpp"
 #include "openosc/platform/diagnostics.hpp"
 #include "openosc/platform/reset_record.hpp"
+#include "openosc/platform/reset_report.hpp"
 #include "openosc/platform/system_reset.hpp"
 #include "stm32h7xx.h"
 
@@ -39,6 +40,13 @@ void record(ResetRecord::Cause cause, uint32_t pc, uint32_t detail) {
     ResetRecord::seal(r);
     __DSB();
 }
+// Feeding stopped: recorded once. Its own frame: service() lies under every wait of the deepest paths.
+[[gnu::noinline]] void stalled(uint32_t now, uintptr_t caller) {
+    status_ |= Watchdog::Stalled; boot_diagnostics.watchdog = status_;
+    // Not over the other image's record: Recovery keeps the application's failure for the application's next
+    // start, and a wait of Recovery's that goes on would otherwise replace it and then take it back (fork #41).
+    if (!ResetRecord::another(ResetRecord::retained(), ThisImage)) record(ResetRecord::Cause::Stall, uint32_t(caller), policy_.sinceProgress(now));
+}
 } // namespace
 
 void Watchdog::start() {
@@ -75,15 +83,14 @@ void Watchdog::service(uint32_t now, uintptr_t caller) {
         return;
     }
     if (status_ & (Stalled | Halted)) return;
-    status_ |= Stalled; boot_diagnostics.watchdog = status_;
-    record(ResetRecord::Cause::Stall, uint32_t(caller), policy_.sinceProgress(now));
+    stalled(now, caller);
 }
 void Watchdog::heartbeat() {
     if (!threadContext()) return;
     policy_.heartbeat(HAL_GetTick());
     if (status_ & Stalled) { // Progress after all, before the reset: the stall record no longer holds.
         status_ &= ~Stalled; boot_diagnostics.watchdog = status_;
-        ResetRecord::retained().magic = 0;
+        ResetRecord::forgetStall(ResetRecord::retained(), ThisImage);
     }
 }
 void Watchdog::progress() {
@@ -108,6 +115,11 @@ void Watchdog::terminalFeed() {
 uint32_t Watchdog::status() { return status_; }
 const WatchdogPolicy &Watchdog::policy() { return policy_; }
 
+// ResetReport names resetFlags' bits without the device header (host tests read it): the same bits.
+static_assert(ResetReport::Brownout == RCC_RSR_BORRSTF && ResetReport::Pin == RCC_RSR_PINRSTF &&
+              ResetReport::PowerOn == RCC_RSR_PORRSTF && ResetReport::Software == RCC_RSR_SFTRSTF &&
+              ResetReport::Watchdog == RCC_RSR_IWDG1RSTF && ResetReport::Window == RCC_RSR_WWDG1RSTF,
+              "ResetReport's flags are RCC_RSR's");
 void ResetDiagnostics::capture(bool consume) {
     boot_diagnostics.resetFlags = RCC->RSR;
     auto &r = ResetRecord::retained();
