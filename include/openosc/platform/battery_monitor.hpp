@@ -11,6 +11,7 @@ public:
     void poll(uint32_t now);
     const power::BatteryState &state() const { return gauge_.state(); }
     bool externalKnown() const { return gauge_.externalKnown(); } // BatteryGauge::externalKnown.
+    bool companionSettled() const { return gauge_.companionSettled(); } // BatteryGauge::companionSettled.
     void trim(int gainPermille, int offsetMv) { gauge_.trim(gainPermille, offsetMv); } // Display only (BatteryGauge::trim).
     uint16_t windowMillivolts() const { return gauge_.windowMillivolts(); } // BatteryGauge::windowMillivolts.
     // True once per run: the first poll that saw VDD under the PVD level (fork #21: shown only, no decision

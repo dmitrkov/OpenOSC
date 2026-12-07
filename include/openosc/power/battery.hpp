@@ -60,6 +60,9 @@ public:
     uint16_t windowMillivolts() const { return window_; }
     // PC9 has completed its first debounce: state().external is an observation from then on.
     bool externalKnown() const { return known_; }
+    // state().companionLow can be acted on (fork #52: the start waits for it before it wakes the companion):
+    // a first window is in, and no run under CompanionMv is on its way to the verdict.
+    bool companionSettled() const { return state_.measured && (companion_.on || !companion_.under); }
     // A new trim shows at once on a measured level (no deadband, no new window); out of bounds: none.
     void trim(int gainPermille, int offsetMv) {
         if (!trimValid(gainPermille, offsetMv)) gainPermille = offsetMv = 0;

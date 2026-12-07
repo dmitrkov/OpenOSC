@@ -548,6 +548,7 @@
         "msg_use_at_least_8_characters": "Не менее 8 символов",
         "msg_companion_command_unavailable": "Команда модуля недоступна",
         "msg_battery_too_low_for_the_companion": "Батарея слишком разряжена для модуля",
+        "msg_companion_off_files_wait": "Модуль выключен: файлы ждут. Включите «Питание», чтобы отправить",
         "msg_unit": "Единица",
         "msg_main": "Главный",
         "msg_generator_fault_switch_it_off_and_on": "Сбой генератора: выключите и включите его",
@@ -1229,6 +1230,9 @@
         "companion_bluetooth": "Bluetooth LE",
         "companion_sleep_idle": "Сон при простое",
         "companion_awake_charging": "Не засыпать при зарядке",
+        "companion_upload": "Отправка файлов",
+        "companion_upload_pending": "Файлы ждут",
+        "companion_upload_module_off": "Модуль выключен",
         "companion_sync_time": {
             "full": "Синхронизировать время",
             "short": "Синхр. времени"

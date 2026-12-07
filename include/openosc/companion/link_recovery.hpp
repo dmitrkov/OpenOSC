@@ -6,7 +6,9 @@ namespace openosc::companion {
 // Exchange that expires while the link is On restarts it as the Wireless Module menu would: the SCPI
 // session is released without sending the request again, the wake pulse and Hello go at Baud (where
 // the module returns by itself, SpeedRevertMs), Hello closes the module's bridge session, and Link
-// agrees the speed again. Other commands, and an expiry with no restarts left, end the link as before.
+// agrees the speed again. So does a Clock: the instrument asks for the time in the background (bve#443,
+// fork #55), and its expiry must not put the user's module out of reach. Other commands, and an expiry
+// with no restarts left, end the link as before.
 // A Hello that expires during a restart uses the next one. The restarts come back once the link has
 // answered for StableMs after the last of them, or when the user starts the link.
 class LinkRecovery {
@@ -15,7 +17,7 @@ public:
     static constexpr uint32_t StableMs = 30000;
     // An ordinary request expired in On: true when the link restarts.
     bool expired(Command command, uint32_t now) {
-        return (command == Command::Status || command == Command::Exchange) && restart(now);
+        return (command == Command::Status || command == Command::Exchange || command == Command::Clock) && restart(now);
     }
     // Hello expired while starting: true when the link restarts again.
     bool helloExpired(uint32_t now) { return restarting_ && restart(now); }

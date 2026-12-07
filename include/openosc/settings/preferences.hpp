@@ -65,8 +65,20 @@ struct Preferences {
     // In the padding after generatorReference.
     bool scopeAdjustmentPopups = false, meterAdjustmentPopups = false;
     // Startup output (GeneratorStartup): 0 off after power-up, 1 restore the last confirmed state;
-    // generatorLastOutput is that state (1 on).
-    uint32_t generatorStartup = 0, generatorLastOutput = 0;
+    // generatorLastOutput is that state (1 on). A byte each, with companionState after them (bve#443).
+    uint8_t generatorStartup = 0, generatorLastOutput = 0;
+    // The Wireless Module as the user left it (bve#443): bit 0 = its power, on once the user's module answers
+    // and off when the Power row or the F1 key puts it to sleep; at the start a module left on is woken
+    // again (companion::UploadWake, fork #52). Upstream keeps
+    // the Wi-Fi mode in bits 1-2 and "a module is fitted" in bit 3; here the module keeps its own mode
+    // (fork #9) and those bits stay 0.
+    uint8_t companionState = 0;
+    bool companionPower() const { return companionState & 1; }
+    void setCompanionPower(bool on) { companionState = uint8_t((companionState & ~1u) | (on ? 1u : 0u)); }
+    // Bit 7 (the fork's, fork #47): the module sent files when it last reported (companion::UploadState), so
+    // a file written while the module is off can be told to wait for it.
+    bool companionUpload() const { return companionState & 0x80; }
+    void setCompanionUpload(bool on) { companionState = uint8_t((companionState & ~0x80u) | (on ? 0x80u : 0u)); }
     GeneratorArrangement generatorArrangement; // The main GEN screen's blocks (default: frequency, preview, buttons).
     // Settings > Display > Swap CH1/CH2: 1 shows input CH1 as the on-screen CH2 and CH2 as CH1 in the
     // Scope view (plot::ChannelView); 0 (older files) as wired. In the padding after the 3-byte arrangement.

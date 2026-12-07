@@ -578,6 +578,7 @@
         "msg_use_at_least_8_characters": "Щонайменше 8 символів",
         "msg_companion_command_unavailable": "Команда модуля недоступна",
         "msg_battery_too_low_for_the_companion": "Батарея надто розряджена для модуля",
+        "msg_companion_off_files_wait": "Модуль вимкнено: файли чекають. Увімкніть «Живлення», щоб відправити",
         "msg_unit": "Одиниця",
         "msg_main": "Головний",
         "msg_generator_fault_switch_it_off_and_on": "Збій генератора: вимкніть і ввімкніть його",
@@ -1280,6 +1281,9 @@
         "companion_bluetooth": "Bluetooth LE",
         "companion_sleep_idle": "Сон у простої",
         "companion_awake_charging": "Не засинати під час заряджання",
+        "companion_upload": "Відправлення файлів",
+        "companion_upload_pending": "Файли чекають",
+        "companion_upload_module_off": "Модуль вимкнено",
         "companion_sync_time": {
             "full": "Синхронізувати час",
             "short": "Синхр. часу"

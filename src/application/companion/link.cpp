@@ -228,6 +228,7 @@ void Link::accept(const Frame &frame, uint32_t now, InstrumentUsb &usb) {
         Status next{};
         next.mode = Mode(frame.data[1]); next.flags = frame.data[2]; next.idle = idleOf(frame.data[3]);
         next.upload = frame.command == Command::Status ? uploadState(frame.data[3]) : status_.upload; // Hello: not asked.
+        next.reported = frame.command == Command::Status;
         next.networks = frame.data[4] & NetworkCountMask;
         next.scpiSession = frame.data[4] & ScpiSession;
         next.developmentAvailable = frame.data[4] & DevelopmentAvailable;
@@ -427,8 +428,8 @@ void Link::missed(uint32_t now) {
 }
 
 // No reply in time. Link: Baud stays. Stream: its output may or may not have reached the module and
-// the input of its reply is gone, so the session closes. Status or Exchange in On, and Hello of such a
-// restart: the link restarts while LinkRecovery allows it. Anything else: the module is unavailable.
+// the input of its reply is gone, so the session closes. Status, Exchange or Clock in On, and Hello of such
+// a restart: the link restarts while LinkRecovery allows it. Anything else: the module is unavailable.
 void Link::expire(uint32_t now, InstrumentUsb &usb) {
     if (pending_ != Command::Link && pending_ != Command::Stream) {
         const bool again = state_ == State::On ? recovery_.expired(pending_, now)

@@ -50,7 +50,7 @@ class CompanionRows final : public ui::PropertyList {
 public:
     // Password is the on-screen keyboard and Phone the QR page (fork): neither is a list of rows.
     enum class Page { Main, Scan, Password, Phone };
-    enum Row { Power, Phone, WirelessSwd, Wifi, TxPower, WifiSignal, Networks, Tcp, Ble, BleSignal, Idle, AwakeCharging, Sync, Utc,
+    enum Row { Power, Phone, WirelessSwd, Wifi, TxPower, WifiSignal, Networks, Tcp, Ble, BleSignal, Idle, AwakeCharging, Upload, Sync, Utc,
                Network, Address, ApPassword, Pin, Development, MainCount };
 
     const char *title() const override {
@@ -91,7 +91,7 @@ public:
         using T = TextId;
         static constexpr T names[] = {T::CompanionPower, T::ForkConnectPhone, T::CompanionWirelessSwd, T::CompanionWifiMode, T::CompanionTxPower,
             T::CompanionWifiSignal, T::CompanionFindNetworks, T::CompanionWifiScpi, T::CompanionBluetooth,
-            T::CompanionBleSignal, T::CompanionSleepIdle, T::CompanionAwakeCharging, T::CompanionSyncTime,
+            T::CompanionBleSignal, T::CompanionSleepIdle, T::CompanionAwakeCharging, T::CompanionUpload, T::CompanionSyncTime,
             T::CompanionUtc, T::CompanionNetwork, T::CompanionAddress, T::CompanionApPassword, T::CompanionBlePin, T::CompanionDevelopment};
         if (page == Page::Main) {
             if (row >= count()) return T::Count;
@@ -127,6 +127,9 @@ public:
         } else if (item == WifiSignal || item == BleSignal) {
             const auto signals = link().signals();
             signalValue(item == WifiSignal ? signals.wifi : signals.ble, out, size);
+        } else if (item == Upload) { // Also while the module is off: its files wait (fork #47).
+            const auto state = link().state();
+            i18n::copy(out, size, companion::uploadRow(state == Link::State::Off, state == Link::State::On && status.reported, status.upload));
         } else if (link().state() == Link::State::On || link().state() == Link::State::Debug) {
             switch (item) {
             case Network: std::snprintf(out, size, "%s", status.ssid); break;
@@ -377,7 +380,12 @@ bool ApplicationController::companionPower(uint32_t now) {
         view_.notify(Tooltip::Unavailable, tr(TextId::MsgBatteryTooLowForTheCompanion), now);
         return false;
     }
-    if (link.active() ? link.stop() : link.start()) return true;
+    const bool on = !link.active();
+    if (on ? link.start() : link.stop()) {
+        // As the user left it (bve#443): off at once; on once the module answers (serviceCompanion).
+        if (!on && prefs_.companionPower()) { prefs_.setCompanionPower(false); changed(now); }
+        return true;
+    }
     view_.notify(Tooltip::Unavailable, tr(TextId::MsgCompanionCommandUnavailable), now);
     return false;
 }
@@ -431,12 +439,24 @@ void ApplicationController::serviceCompanion(uint32_t now, scpi::Engine &engine)
         const auto &status = link.status();
         const auto action = uploadWake.poll({now, phase, status.upload, storage::publishedCount(),
                                              status.mode == Mode::Station && status.ip != 0, battery_.state().companionLow,
-                                             !link.time(now), bool(status.flags & Flag::TimeValid),
+                                             // Its time as a Status reports it: by then the link's speed is agreed,
+                                             // and the request leaves the one slot it shares with the user's at once.
+                                             !link.time(now), status.reported && (status.flags & Flag::TimeValid),
                                              status.scpiSession || status.signals.apClients != 0,
-                                             bool(status.flags & Flag::FileRequest)});
-        if (action == companion::UploadWake::Action::Wake) link.start(true);
+                                             bool(status.flags & Flag::FileRequest), prefs_.companionPower(),
+                                             !battery_.companionSettled(), prefs_.companionUpload()});
+        // The next start wakes a module left on (bve#443, fork #52).
+        if (uploadWake.leftOn() && !prefs_.companionPower()) { prefs_.setCompanionPower(true); changed(now); }
+        // Whether it sends files, for a file written while it is off (fork #47).
+        if (const bool sends = uploadWake.sends(prefs_.companionUpload()); sends != prefs_.companionUpload()) {
+            prefs_.setCompanionUpload(sends);
+            changed(now);
+        }
+        if (action == companion::UploadWake::Action::Wake) link.start(uploadWake.quiet()); // Left on: as the Power row.
         else if (action == companion::UploadWake::Action::Sleep) link.stop();
-        else if (action == companion::UploadWake::Action::Clock && link.request(Command::Clock)) uploadWake.clockSent();
+        else if (action == companion::UploadWake::Action::Clock && link.request(Command::Clock)) uploadWake.clockSent(now);
+        else if (action == companion::UploadWake::Action::Hint)
+            view_.notify(Tooltip::Advisory, tr(TextId::MsgCompanionOffFilesWait), now);
     }
     if (panel_ != Panel::Companion && !link.needsService(now)) return;
     const bool storageReady = uiReady_ && fs_.mounted() && shutdown_ == Shutdown::None && !recoveryPending_;

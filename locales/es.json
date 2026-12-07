@@ -681,6 +681,7 @@
         "msg_use_at_least_8_characters": "Use al menos 8 caracteres",
         "msg_companion_command_unavailable": "Comando del módulo no disponible",
         "msg_battery_too_low_for_the_companion": "Batería demasiado baja para el módulo",
+        "msg_companion_off_files_wait": "Módulo apagado: los archivos esperan. Active Energía para enviarlos",
         "msg_unit": "Unidad",
         "msg_main": "Principal",
         "msg_generator_fault_switch_it_off_and_on": "Fallo del generador: apáguelo y enciéndalo",
@@ -1698,6 +1699,9 @@
         "companion_wifi_scpi": "SCPI por Wi-Fi",
         "companion_bluetooth": "Bluetooth LE",
         "companion_awake_charging": "No dormir al cargar",
+        "companion_upload": "Enviar archivos",
+        "companion_upload_pending": "Archivos en espera",
+        "companion_upload_module_off": "Módulo apagado",
         "companion_sleep_idle": {
             "full": "Dormir en reposo",
             "short": "Dormir inactivo"

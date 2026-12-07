@@ -39,6 +39,20 @@ void test_station_arcs_follow_the_signal() {
     // Connected with no reading yet: the least it can claim.
     TEST_ASSERT_EQUAL(int(WifiIcon::Weak), int(ui::wifiIcon(true, Mode::Station, Connected, NoSignal)));
 }
+// Connected (fork #53, asked for in GitHub #423): a Station with an address, an Access Point with a client.
+// The icon then takes the theme's accent, else its muted colour; local only, it says nothing of the Internet.
+void test_connected_with_an_address_or_a_client() {
+    TEST_ASSERT_TRUE(ui::wifiConnected(true, Mode::Station, Connected, 0));
+    TEST_ASSERT_FALSE(ui::wifiConnected(true, Mode::Station, Joining, 0));
+    TEST_ASSERT_FALSE(ui::wifiConnected(true, Mode::Station, 0, 3)); // Clients of an earlier Access Point.
+    TEST_ASSERT_TRUE(ui::wifiConnected(true, Mode::AccessPoint, 0, 1));
+    TEST_ASSERT_FALSE(ui::wifiConnected(true, Mode::AccessPoint, 0, 0));
+    // The module sets the flag from its own address too (Network::ipv4 of the access point): not a client.
+    TEST_ASSERT_FALSE(ui::wifiConnected(true, Mode::AccessPoint, Connected, 0));
+    TEST_ASSERT_FALSE(ui::wifiConnected(true, Mode::Off, Connected, 1));
+    TEST_ASSERT_FALSE(ui::wifiConnected(false, Mode::Station, Connected, 0)); // Asleep: the last report says nothing.
+    TEST_ASSERT_FALSE(ui::wifiConnected(false, Mode::AccessPoint, 0, 2));
+}
 // Without USB, Wi-Fi takes USB's place and nothing moves; beside USB, it and the trigger and counter
 // move left by one icon and its gap.
 void test_place_without_usb() {
@@ -69,6 +83,7 @@ int main() {
     RUN_TEST(test_access_point);
     RUN_TEST(test_station_not_connected);
     RUN_TEST(test_station_arcs_follow_the_signal);
+    RUN_TEST(test_connected_with_an_address_or_a_client);
     RUN_TEST(test_place_without_usb);
     RUN_TEST(test_place_beside_usb);
     RUN_TEST(test_trigger_room);
