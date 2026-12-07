@@ -370,8 +370,9 @@ safety copy for the unlikely case that the block itself is ever damaged.
 
 In OpenOSC, open **Settings → Files & USB → Recovery USB files** and connect the USB cable.
 Copy the images from `openosc/SCREENSHOTS` on the Recovery drive, then safely eject the drive.
-The device records timestamps after **Wireless Module → Sync time**. Otherwise new screenshots
-have no timestamp on the drive. Some systems display January 1, 1980 for an unset FAT timestamp.
+The device records timestamps once it has the time from the Wireless Module. OpenOSC fetches it
+automatically when the module has valid time, and **Wireless Module → Sync time** fetches it on
+demand. Otherwise new screenshots have no timestamp on the drive. Some systems display January 1, 1980 for an unset FAT timestamp.
 
 ## Building
 

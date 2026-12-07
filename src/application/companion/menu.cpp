@@ -452,7 +452,7 @@ void ApplicationController::serviceCompanion(uint32_t now, scpi::Engine &engine)
         }
         if (action == companion::UploadWake::Action::Wake) link.start(uploadWake.quiet()); // Left on: as the Power row.
         else if (action == companion::UploadWake::Action::Sleep) link.stop();
-        else if (action == companion::UploadWake::Action::Clock && link.request(Command::Clock)) uploadWake.clockSent();
+        else if (action == companion::UploadWake::Action::Clock && link.request(Command::Clock)) uploadWake.clockSent(now);
         else if (action == companion::UploadWake::Action::Hint)
             view_.notify(Tooltip::Advisory, tr(TextId::MsgCompanionOffFilesWait), now);
     }

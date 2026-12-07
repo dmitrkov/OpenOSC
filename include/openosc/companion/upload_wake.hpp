@@ -35,7 +35,7 @@ public:
         uint32_t published; // storage::publishedCount(): the files the module sends written so far.
         bool address;       // The module has an address in Station mode (an access point has no internet).
         bool low;           // The battery is below the module's threshold (#22).
-        bool clockNeeded;   // The instrument has no time yet (developer 2026-12-06: set it at the start wake).
+        bool clockNeeded;   // The instrument has no time yet: taken from a module that is on and has it (#11).
         bool timeValid;     // The module has the time (Flag::TimeValid).
         bool inUse;         // Someone on the module: an SCPI session, a client of its access point.
         bool transferring;  // The module reads the instrument's files (Flag::FileRequest).
@@ -89,13 +89,18 @@ public:
             }
             if (in.state == UploadState::Pending) writtenAwake_ = false;
             if (in.inUse) quiet_ = false;
+            // The time of any module that is on and has it (bve#443): asked until clockSent(), and again
+            // every ClockRetryMs while the instrument still has none; at once the next time the module has it.
+            const bool clock = in.clockNeeded && in.timeValid;
+            if (!clock) clockAsked_ = false;
+            const bool askClock = clock && (!clockAsked_ || uint32_t(in.now - clockAskedAt_) >= ClockRetryMs);
             if (!quiet_) { // The user's: files that wait are tried RetryMs after it was last on.
                 wokenAt_ = in.now;
-                return Action::None;
+                return askClock ? Action::Clock : Action::None;
             }
             if (!awakeSeen_) { awakeSeen_ = true; awakeSince_ = in.now; }
             const uint32_t awake = in.now - awakeSince_;
-            if (in.clockNeeded && in.timeValid && !clockAsked_) return Action::Clock; // Until clockSent().
+            if (askClock) return Action::Clock;
             // A Station with an address gets the time from the internet within seconds; an access point not.
             const bool clockWait = in.clockNeeded && in.address && awake < NoNetworkMs;
             const bool scanWait = writtenAwake_ && uint32_t(in.now - writtenAt_) < ScanWaitMs;
@@ -112,7 +117,11 @@ public:
         default: return Action::None;
         }
     }
-    void clockSent() { clockAsked_ = true; } // The link took the Clock request: once per wake.
+    static constexpr uint32_t ClockRetryMs = 5000; // As upstream (bve#443).
+    void clockSent(uint32_t now) { // The link took the Clock request.
+        clockAsked_ = true;
+        clockAskedAt_ = now;
+    }
     // A key on the module's menu or power: the user's module from now on.
     void user() {
         quiet_ = false;
@@ -137,6 +146,7 @@ private:
     bool polled_ = false, leftOn_ = false, hintPending_ = false, hinted_ = false;
     UploadState known_ = UploadState::Unknown;
     uint32_t seen_ = 0, wokenAt_ = 0, awakeSince_ = 0, writtenAt_ = 0, retryMs_ = RetryMs, firstAt_ = 0, hintAt_ = 0;
+    uint32_t clockAskedAt_ = 0;
 };
 // The Wireless Module menu's "Send files" row (developer 2026-12-07): what the module does with new files
 // once it has reported (Link::Status::reported), and that the module is off while it is: the row is where a

@@ -134,11 +134,37 @@ void test_a_quiet_wake_sets_the_clock() {
     // Sending is off since, but the time is not there yet: stay awake.
     TEST_ASSERT_EQUAL(int(Action::None), int(wake.poll(in(1000, Phase::Awake, UploadState::Off, 1, true, false, true, false))));
     TEST_ASSERT_EQUAL(int(Action::Clock), int(wake.poll(in(4000, Phase::Awake, UploadState::Off, 1, true, false, true, true))));
-    // The link was busy: asked again until it takes the request, then not again.
+    // The link was busy: asked again until it takes the request, then not while the answer is on its way.
     TEST_ASSERT_EQUAL(int(Action::Clock), int(wake.poll(in(4050, Phase::Awake, UploadState::Off, 1, true, false, true, true))));
-    wake.clockSent();
+    wake.clockSent(4050);
     TEST_ASSERT_EQUAL(int(Action::None), int(wake.poll(in(4100, Phase::Awake, UploadState::Off, 1, true, false, true, true))));
     TEST_ASSERT_EQUAL(int(Action::Sleep), int(wake.poll(in(4200, Phase::Awake, UploadState::Off, 1, true, false, false, true))));
+}
+// The instrument takes the time from any module that is on and has it, the user's too (bve#443, fork #55):
+// asked again every ClockRetryMs until the time is there.
+void test_the_user_s_module_sets_the_clock() {
+    UploadWake wake;
+    TEST_ASSERT_EQUAL(int(Action::None), int(wake.poll(in(0, Phase::Awake, UploadState::Empty, 0, true, false, true, false)))); // No time on the module yet.
+    TEST_ASSERT_EQUAL(int(Action::Clock), int(wake.poll(in(1000, Phase::Awake, UploadState::Empty, 0, true, false, true, true))));
+    TEST_ASSERT_EQUAL(int(Action::Clock), int(wake.poll(in(1050, Phase::Awake, UploadState::Empty, 0, true, false, true, true)))); // The link was busy.
+    wake.clockSent(1050);
+    TEST_ASSERT_EQUAL(int(Action::None), int(wake.poll(in(1100, Phase::Awake, UploadState::Empty, 0, true, false, true, true))));
+    TEST_ASSERT_EQUAL(int(Action::None), int(wake.poll(in(1050 + UploadWake::ClockRetryMs - 1, Phase::Awake, UploadState::Empty, 0, true, false, true, true))));
+    TEST_ASSERT_EQUAL(int(Action::Clock), int(wake.poll(in(1050 + UploadWake::ClockRetryMs, Phase::Awake, UploadState::Empty, 0, true, false, true, true)))); // The answer was lost.
+    wake.clockSent(1050 + UploadWake::ClockRetryMs);
+    TEST_ASSERT_EQUAL(int(Action::None), int(wake.poll(in(20000, Phase::Awake, UploadState::Empty, 0, true, false, false, true)))); // The time is there.
+    TEST_ASSERT_FALSE(wake.quiet()); // Still the user's: never put to sleep for it.
+}
+// The module's clock becomes valid again after a request (another network, a browser on its access point):
+// asked at once, not ClockRetryMs after the last request.
+void test_the_clock_is_asked_at_once_when_the_module_gets_the_time() {
+    UploadWake wake;
+    wake.poll(in(0, Phase::Awake, UploadState::Empty, 0, true, false, true, true)); // The instrument's start.
+    TEST_ASSERT_EQUAL(int(Action::Clock), int(wake.poll(in(1000, Phase::Awake, UploadState::Empty, 0, true, false, true, true))));
+    wake.clockSent(1000);
+    TEST_ASSERT_EQUAL(int(Action::None), int(wake.poll(in(1100, Phase::Awake, UploadState::Empty, 0, true, false, true, true))));
+    TEST_ASSERT_EQUAL(int(Action::None), int(wake.poll(in(1200, Phase::Awake, UploadState::Empty, 0, true, false, true, false))));
+    TEST_ASSERT_EQUAL(int(Action::Clock), int(wake.poll(in(1300, Phase::Awake, UploadState::Empty, 0, true, false, true, true))));
 }
 void test_no_wait_for_the_clock_without_a_network() {
     UploadWake wake;
@@ -469,6 +495,8 @@ int main() {
     RUN_TEST(test_a_quiet_wake_without_an_upload_state_sleeps_again);
     RUN_TEST(test_a_quiet_wake_ends_after_ten_minutes);
     RUN_TEST(test_a_quiet_wake_sets_the_clock);
+    RUN_TEST(test_the_user_s_module_sets_the_clock);
+    RUN_TEST(test_the_clock_is_asked_at_once_when_the_module_gets_the_time);
     RUN_TEST(test_no_wait_for_the_clock_without_a_network);
     RUN_TEST(test_the_clock_wait_ends_after_a_minute);
     RUN_TEST(test_the_state_reported_awake_counts_while_asleep);
