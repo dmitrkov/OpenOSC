@@ -9,6 +9,8 @@ namespace openosc::companion {
 // RetryMs while files wait; never below the battery threshold (#22). A module it woke sleeps again once
 // nothing is left to send, when no network comes for NoNetworkMs, or when it turns out not to send files.
 // A module the user woke, or touched since, is left alone. Quiet: the menu shows no "Waking" notice.
+// A module the user left on (bve#443, fork #52) is woken at the start as the user's: not quiet, and it stays
+// on until its own idle sleep.
 class UploadWake {
 public:
     // MaxQuietMs: files that cannot go (a server failing again and again) do not keep it awake for long;
@@ -17,11 +19,14 @@ public:
     static constexpr uint32_t RetryMs = 15 * 60 * 1000, MaxRetryMs = 4 * 60 * 60 * 1000, NoNetworkMs = 60000,
                               UnknownMs = 10000, MaxQuietMs = 10 * 60 * 1000, MaxTransferMs = 60 * 60 * 1000,
                               ScanWaitMs = 75000;
+    // The battery's verdict takes three windows of 2 s at most (BatteryGauge::LowWindows); a gauge that gives
+    // none does not hold the start past this.
+    static constexpr uint32_t SettleMs = 10000;
     // Asleep: off, or no reply (without a state saying sending is on, it is not woken again for files).
     enum class Phase : uint8_t { Asleep, Waking, Awake, Other }; // Other: stopping, Wireless SWD.
     enum class Action : uint8_t { None, Wake, Sleep, Clock }; // Clock: ask the module for the time (#11).
     struct Input {
-        uint32_t now;
+        uint32_t now; // Board::milliseconds(): since the instrument's start.
         Phase phase;
         UploadState state; // The module's status now (Unknown while asleep: Link forgets it).
         uint32_t published; // storage::publishedCount(): the files the module sends written so far.
@@ -31,14 +36,20 @@ public:
         bool timeValid;     // The module has the time (Flag::TimeValid).
         bool inUse;         // Someone on the module: an SCPI session, a client of its access point.
         bool transferring;  // The module reads the instrument's files (Flag::FileRequest).
+        bool left;          // The user left the module on (Preferences::companionPower, bve#443).
+        bool settling;      // `low` is not a verdict yet (BatteryGauge::companionSettled): the first seconds.
     };
     Action poll(const Input &in) {
         // The link forgets the status when the module sleeps: the last state it reported awake stands.
         if (in.phase == Phase::Awake && in.state != UploadState::Unknown) known_ = in.state;
-        if (!started_) { // The instrument's start.
+        if (!started_) { // The instrument's start, once the battery's verdict is in.
+            if (in.settling && in.now < SettleMs) return Action::None;
             started_ = true;
             seen_ = in.published;
-            return in.phase == Phase::Asleep && !in.low ? wake(in.now) : Action::None;
+            if (in.phase != Phase::Asleep || in.low) return Action::None;
+            if (!in.left) return wake(in.now);
+            wokenAt_ = in.now; // Left on (fork #52): woken as the user's, so never put back to sleep here.
+            return Action::Wake;
         }
         switch (in.phase) {
         case Phase::Asleep: {

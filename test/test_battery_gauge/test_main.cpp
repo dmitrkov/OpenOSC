@@ -424,6 +424,42 @@ void test_no_cell_never_companion_low() {
     feed(gauge, BatteryGauge::NoCellMv - 200, 4 * BatteryGauge::LowWindows);
     TEST_ASSERT_FALSE(gauge.state().companionLow);
 }
+// The instrument's start waits for the companion's verdict before it wakes the companion (fork #52): settled
+// once a first window is in and no run under CompanionMv is under way. A good cell: one window, 2 s.
+void test_companion_settled_by_a_first_good_window() {
+    auto gauge = onBattery();
+    TEST_ASSERT_FALSE(gauge.companionSettled());
+    feed(gauge, BatteryGauge::CompanionMv + 20, 1);
+    TEST_ASSERT_TRUE(gauge.companionSettled());
+    TEST_ASSERT_FALSE(gauge.state().companionLow);
+}
+// A run under CompanionMv is not settled until it ends in the verdict.
+void test_companion_not_settled_during_a_run_under_it() {
+    auto gauge = onBattery();
+    feed(gauge, BatteryGauge::CompanionMv - 50, BatteryGauge::LowWindows - 1);
+    TEST_ASSERT_FALSE(gauge.companionSettled());
+    TEST_ASSERT_FALSE(gauge.state().companionLow);
+    feed(gauge, BatteryGauge::CompanionMv - 50, 1);
+    TEST_ASSERT_TRUE(gauge.companionSettled());
+    TEST_ASSERT_TRUE(gauge.state().companionLow);
+}
+// A start-up sag of one window: settled by the window that ends the run, without the verdict.
+void test_companion_settled_after_a_start_sag() {
+    auto gauge = onBattery();
+    feed(gauge, BatteryGauge::CompanionMv - 200, 1);
+    TEST_ASSERT_FALSE(gauge.companionSettled());
+    feed(gauge, BatteryGauge::CompanionMv + 20, 1);
+    TEST_ASSERT_TRUE(gauge.companionSettled());
+    TEST_ASSERT_FALSE(gauge.state().companionLow);
+}
+// USB only, no cell on PC4: nothing to wait for after the first window.
+void test_companion_settled_without_a_cell() {
+    BatteryGauge gauge;
+    pins(gauge, true, true);
+    TEST_ASSERT_FALSE(gauge.companionSettled());
+    feed(gauge, BatteryGauge::NoCellMv - 200, 1);
+    TEST_ASSERT_TRUE(gauge.companionSettled());
+}
 
 int main() {
     UNITY_BEGIN();
@@ -460,5 +496,9 @@ int main() {
     RUN_TEST(test_companion_ignores_trim);
     RUN_TEST(test_charging_keeps_companion_verdict);
     RUN_TEST(test_no_cell_never_companion_low);
+    RUN_TEST(test_companion_settled_by_a_first_good_window);
+    RUN_TEST(test_companion_not_settled_during_a_run_under_it);
+    RUN_TEST(test_companion_settled_after_a_start_sag);
+    RUN_TEST(test_companion_settled_without_a_cell);
     return UNITY_END();
 }

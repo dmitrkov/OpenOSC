@@ -14,7 +14,11 @@ using Phase = UploadWake::Phase;
 namespace {
 UploadWake::Input in(uint32_t now, Phase phase, UploadState state, uint32_t published = 0, bool address = true,
                      bool low = false, bool clockNeeded = false, bool timeValid = false) {
-    return {now, phase, state, published, address, low, clockNeeded, timeValid, false, false};
+    return {now, phase, state, published, address, low, clockNeeded, timeValid, false, false, false, false};
+}
+UploadWake::Input left(UploadWake::Input input) { // The user left the module on (fork #52).
+    input.left = true;
+    return input;
 }
 } // namespace
 
@@ -163,6 +167,57 @@ void test_the_user_takes_over_a_quiet_wake() {
     wake.user();
     TEST_ASSERT_EQUAL(int(Action::None), int(wake.poll(in(2000, Phase::Awake, UploadState::Empty))));
 }
+// A module the user left on (bve#443, fork #52) is woken at the start as the user's: it stays on, whatever
+// it has to send, until its own idle sleep.
+void test_the_start_wakes_a_module_left_on_and_keeps_it() {
+    UploadWake wake;
+    TEST_ASSERT_EQUAL(int(Action::Wake), int(wake.poll(left(in(100, Phase::Asleep, UploadState::Unknown)))));
+    TEST_ASSERT_FALSE(wake.quiet());
+    TEST_ASSERT_EQUAL(int(Action::None), int(wake.poll(left(in(200, Phase::Waking, UploadState::Unknown)))));
+    TEST_ASSERT_EQUAL(int(Action::None), int(wake.poll(left(in(1200, Phase::Awake, UploadState::Off)))));
+    TEST_ASSERT_EQUAL(int(Action::None), int(wake.poll(left(in(700000, Phase::Awake, UploadState::Empty)))));
+}
+// The battery's verdict on the companion takes a window or more (BatteryGauge::companionSettled): the start
+// waits for it instead of waking a module the threshold of #22 would stop seconds later.
+void test_the_start_waits_for_the_battery_s_verdict() {
+    UploadWake wake;
+    auto early = left(in(100, Phase::Asleep, UploadState::Unknown));
+    early.settling = true;
+    TEST_ASSERT_EQUAL(int(Action::None), int(wake.poll(early)));
+    early.now = 1900;
+    TEST_ASSERT_EQUAL(int(Action::None), int(wake.poll(early)));
+    TEST_ASSERT_EQUAL(int(Action::Wake), int(wake.poll(left(in(2100, Phase::Asleep, UploadState::Unknown)))));
+    TEST_ASSERT_EQUAL(int(Action::None), int(wake.poll(left(in(2200, Phase::Waking, UploadState::Unknown)))));
+}
+// A gauge that gives no verdict (its ADC did not start) does not hold the start for ever: SettleMs, past the
+// three windows of 2 s a verdict takes at most.
+void test_the_start_does_not_wait_for_a_verdict_that_never_comes() {
+    UploadWake wake;
+    auto early = left(in(UploadWake::SettleMs - 1, Phase::Asleep, UploadState::Unknown));
+    early.settling = true;
+    TEST_ASSERT_EQUAL(int(Action::None), int(wake.poll(early)));
+    early.now = UploadWake::SettleMs;
+    TEST_ASSERT_EQUAL(int(Action::Wake), int(wake.poll(early)));
+}
+// Below the threshold at the start: asleep, and not woken later in this run when the cell recovers (as a
+// module the threshold stopped stays asleep until woken).
+void test_a_low_battery_at_the_start_leaves_it_asleep() {
+    UploadWake wake;
+    auto early = left(in(100, Phase::Asleep, UploadState::Unknown));
+    early.settling = true;
+    TEST_ASSERT_EQUAL(int(Action::None), int(wake.poll(early)));
+    TEST_ASSERT_EQUAL(int(Action::None), int(wake.poll(left(in(6100, Phase::Asleep, UploadState::Unknown, 0, true, true)))));
+    TEST_ASSERT_EQUAL(int(Action::None), int(wake.poll(left(in(600000, Phase::Asleep, UploadState::Unknown)))));
+}
+// The user woke it before the verdict came: theirs already.
+void test_a_module_woken_before_the_verdict_is_left_alone() {
+    UploadWake wake;
+    auto early = left(in(100, Phase::Asleep, UploadState::Unknown));
+    early.settling = true;
+    TEST_ASSERT_EQUAL(int(Action::None), int(wake.poll(early)));
+    TEST_ASSERT_EQUAL(int(Action::None), int(wake.poll(left(in(2100, Phase::Waking, UploadState::Unknown)))));
+    TEST_ASSERT_EQUAL(int(Action::None), int(wake.poll(left(in(700000, Phase::Awake, UploadState::Empty)))));
+}
 
 int main() {
     UNITY_BEGIN();
@@ -183,5 +238,10 @@ int main() {
     RUN_TEST(test_a_transfer_keeps_the_quiet_wake);
     RUN_TEST(test_a_file_written_while_awake_waits_for_the_module);
     RUN_TEST(test_the_user_takes_over_a_quiet_wake);
+    RUN_TEST(test_the_start_wakes_a_module_left_on_and_keeps_it);
+    RUN_TEST(test_the_start_waits_for_the_battery_s_verdict);
+    RUN_TEST(test_the_start_does_not_wait_for_a_verdict_that_never_comes);
+    RUN_TEST(test_a_low_battery_at_the_start_leaves_it_asleep);
+    RUN_TEST(test_a_module_woken_before_the_verdict_is_left_alone);
     return UNITY_END();
 }
