@@ -389,22 +389,34 @@ bool wifiStates(ApplicationView &view, lv_display_t *display, const Theme &theme
     const int beside = L::wifiX(L::Usb.x, true), level = L::level(L::Trigger).x + plot::PlotFrame::TagWidth + 1;
     refresh();
     const uint16_t bare = dot(L::Usb.x), bareBeside = dot(beside);
-    view.wifi(ui::WifiIcon::Good);
+    const auto ink = [](uint32_t color) { return lv_color_to_u16(lv_color_hex(color)); };
+    view.wifi(ui::WifiIcon::Good, true);
     refresh();
     const bool alone = dot(L::Usb.x) != bare && counterX() == L::Fps.x && levelX() == level;
+    // Connected (an address, a client): the theme's accent; else its muted colour (fork #53).
+    const bool accent = dot(L::Usb.x) == ink(theme.accent);
+    view.wifi(ui::WifiIcon::Good, false);
+    refresh();
+    const bool muted = dot(L::Usb.x) == ink(theme.muted) && ink(theme.muted) != ink(theme.accent);
+    view.wifi(ui::WifiIcon::AccessPoint, true); // Another picture and the colour at once.
+    view.wifi(ui::WifiIcon::Good, true);
+    refresh();
+    const bool again = dot(L::Usb.x) == ink(theme.accent);
     view.usbConnected(true);
     refresh();
     const bool shifted = dot(beside) != bareBeside && counterX() == L::Fps.x - L::WifiShift && levelX() == level - L::WifiShift;
-    view.wifi(ui::WifiIcon::Hidden);
+    view.wifi(ui::WifiIcon::Hidden, false);
     refresh();
     const bool restored = dot(beside) == bareBeside && counterX() == L::Fps.x && levelX() == level;
     view.usbConnected(false);
     view.counter(false, "");
-    if (!alone || !shifted || !restored) {
-        std::printf("Wi-Fi status icon FAILED: in USB's place %d, beside USB %d, hidden as before %d\n", alone, shifted, restored);
+    if (!alone || !shifted || !restored || !accent || !muted || !again) {
+        std::printf("Wi-Fi status icon FAILED: in USB's place %d, beside USB %d, hidden as before %d, accent when connected %d, "
+                    "muted when not %d, accent again %d\n", alone, shifted, restored, accent, muted, again);
         return false;
     }
-    std::puts("Wi-Fi status icon: in USB's place without USB, beside it with the counter moved left, gone when hidden");
+    std::puts("Wi-Fi status icon: in USB's place without USB, beside it with the counter moved left, gone when hidden; "
+              "accent when connected, muted when not");
     return true;
 }
 // Check the generator's localized output state (#403) before the first snapshot, after an update,
@@ -627,7 +639,7 @@ int main(int argc, char **argv) {
         view.capture(frame, false, 0, DataStatus::Ok);
         view.counter(true, Counter);
         view.usbConnected(true);
-        view.wifi(ui::WifiIcon::Fair);
+        view.wifi(ui::WifiIcon::Fair, true);
         shot(display);
         // The Wi-Fi password keyboard (fork #12): a text longer than the frame shows its end; a long network name.
         fresh();

@@ -72,8 +72,8 @@ void ApplicationView::build(const Theme &theme) {
     generatorOn_ = false;
     usbIndicator_ = ui::StatusIcons::usb(screen, Layout::Usb.x, 4, theme.accent);
     lv_obj_set_hidden(usbIndicator_,true); usbConnected_ = false;
-    wifiIndicator_ = ui::StatusIcons::wifi(screen, Layout::Usb.x, 4, theme.accent);
-    lv_obj_set_hidden(wifiIndicator_, true); wifi_ = ui::WifiIcon::Hidden; wifiShift_ = false;
+    wifiIndicator_ = ui::StatusIcons::wifi(screen, Layout::Usb.x, 4, theme.muted);
+    lv_obj_set_hidden(wifiIndicator_, true); wifi_ = ui::WifiIcon::Hidden; wifiShift_ = wifiConnected_ = false;
     overview_.create(screen, theme);
     edge_ = lv_line_create(screen);
     lv_obj_set_pos(edge_,Layout::edge(Layout::Trigger).x,5);
@@ -313,7 +313,8 @@ void ApplicationView::paintStatusIndicators() {
         battery_.colors();
     }
     lv_obj_set_style_image_recolor(usbIndicator_, lv_color_hex(usb), 0);
-    lv_obj_set_style_image_recolor(wifiIndicator_, lv_color_hex(usb), 0); // USB's colour, as its neighbour.
+    // USB's colour, as its neighbour, while a Station has an address or an Access Point a client; else muted.
+    lv_obj_set_style_image_recolor(wifiIndicator_, lv_color_hex(wifiConnected_ ? usb : muted), 0);
     lv_obj_set_style_image_recolor(generatorIndicator_, lv_color_hex(generator), 0);
     ui::Elements::textColor(fps_, muted);
 }
@@ -365,8 +366,13 @@ void ApplicationView::usbConnected(bool connected) {
     if (connected) raiseStatusIndicator(usbIndicator_);
     if (wifi_ != ui::WifiIcon::Hidden) refreshIndicators(); // Wi-Fi moves to or from USB's place.
 }
-void ApplicationView::wifi(ui::WifiIcon icon) {
-    if (wifi_ == icon || !wifiIndicator_) return;
+void ApplicationView::wifi(ui::WifiIcon icon, bool connected) {
+    if (!wifiIndicator_) return;
+    if (wifiConnected_ != connected) { // The accent while connected, else muted (fork #53).
+        wifiConnected_ = connected;
+        paintStatusIndicators();
+    }
+    if (wifi_ == icon) return;
     wifi_ = icon;
     ui::StatusIcons::wifi(wifiIndicator_, icon);
     refreshIndicators();

@@ -211,8 +211,9 @@ namespace {
 #if defined(__arm__)
             { // GitHub #423: the companion's own report, while its link is on.
                 const auto &link = companion::link();
-                view_.wifi(ui::wifiIcon(link.state() == companion::Link::State::On, link.status().mode,
-                                        link.status().flags, link.signals().wifi));
+                const bool on = link.state() == companion::Link::State::On;
+                view_.wifi(ui::wifiIcon(on, link.status().mode, link.status().flags, link.signals().wifi),
+                           ui::wifiConnected(on, link.status().mode, link.status().flags, link.signals().apClients));
             }
 #endif
             view_.uptime(data_.nowUs());

@@ -94,7 +94,7 @@ public:
     const ui::SoftKeys &generatorKeys(const ui::GeneratorKeys &keys) { return generator_.keys(keys); }
     void generatorActive(bool enabled);
     void usbConnected(bool connected);
-    void wifi(ui::WifiIcon icon); // The companion's Wi-Fi (GitHub #423): in USB's place, or beside it.
+    void wifi(ui::WifiIcon icon, bool connected); // The companion's Wi-Fi (GitHub #423): in USB's place, or beside it.
     void battery(const power::BatteryState &state) { battery_.update(state); }
     void batteryDisplay(uint32_t mode);
     void fps(bool visible, uint32_t value);
@@ -248,6 +248,7 @@ private:
     bool usbConnected_ = false;
     lv_obj_t *wifiIndicator_ = nullptr;
     ui::WifiIcon wifi_ = ui::WifiIcon::Hidden;
+    bool wifiConnected_ = false; // A Station with an address, an Access Point with a client: the accent (fork #53).
     bool wifiShift_ = false; // Beside USB: the counter and the trigger moved left (StatusBarLayout::shifted).
     MeasurementMode mode_ = MeasurementMode::Oscilloscope;
     MenuContrast menuContrast_ = MenuContrast::Theme;
