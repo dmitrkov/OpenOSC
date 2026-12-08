@@ -8,6 +8,7 @@ public:
     lv_obj_t *create(lv_obj_t *parent);
     // An Arbitrary setting draws `samples` (its `points` codes, `revision` the loaded one's); none: no curve.
     void update(const generator::Settings &settings, uint32_t color, const uint16_t *samples = nullptr, unsigned points = 0, uint32_t revision = 0);
+    bool built() const { return object_; } // Tests: its object exists.
 
 private:
     static void draw(lv_event_t *event);

@@ -12,6 +12,11 @@ lv_obj_t *GeneratorPreview::create(lv_obj_t *parent) {
     lv_obj_remove_style_all(object_);
     lv_obj_set_scrollable(object_, false);
     lv_obj_add_event_cb(object_, draw, LV_EVENT_DRAW_MAIN, this);
+    // Its parent deletes it (a cleaned menu, a rebuilt screen): update() then has nothing to redraw (fork #48).
+    lv_obj_add_event_cb(object_, [](lv_event_t *event) {
+        auto &self = *static_cast<GeneratorPreview *>(lv_event_get_user_data(event));
+        if (self.object_ == lv_event_get_target_obj(event)) self.object_ = nullptr; // Not a newer one's.
+    }, LV_EVENT_DELETE, this);
     return object_;
 }
 void GeneratorPreview::update(const generator::Settings &settings, uint32_t color, const uint16_t *samples, unsigned points, uint32_t revision) {
@@ -36,7 +41,7 @@ void GeneratorPreview::update(const generator::Settings &settings, uint32_t colo
     shape_ = settings.shape;
     duty_ = settings.dutyPermille;
     color_ = color;
-    lv_obj_invalidate(object_);
+    if (object_) lv_obj_invalidate(object_);
 }
 void GeneratorPreview::draw(lv_event_t *event) {
     auto &self = *static_cast<GeneratorPreview *>(lv_event_get_user_data(event));
