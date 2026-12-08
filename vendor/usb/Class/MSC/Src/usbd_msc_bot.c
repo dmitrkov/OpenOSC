@@ -198,7 +198,10 @@ void MSC_BOT_DataIn(USBD_HandleTypeDef *pdev, uint8_t epnum)
     case USBD_BOT_DATA_IN:
       if (SCSI_ProcessCmd(pdev, hmsc->cbw.bLUN, &hmsc->cbw.CB[0]) < 0)
       {
-        MSC_BOT_SendCSW(pdev, USBD_CSW_CMD_FAILED);
+        /* OpenOSC: the host still reads data, so the device ends the transfer by a Bulk-In
+           halt and sends the CSW after the clear-halt (BOT 1.0, section 6.7.2), not a CSW
+           where the host takes it for data. */
+        MSC_BOT_Abort(pdev);
       }
       break;
 
@@ -301,6 +304,14 @@ static void  MSC_BOT_CBW_Decode(USBD_HandleTypeDef *pdev)
   }
   else
   {
+    /* OpenOSC: a valid command ends the host's Reset Recovery (BOT 1.0, section 5.3.4).
+       Otherwise the status stays RECOVERY until the next configuration, and MSC_BOT_Abort
+       skips the Bulk-Out halt of a command with host data that is rejected here. */
+    if (hmsc->bot_status == USBD_BOT_STATUS_RECOVERY)
+    {
+      hmsc->bot_status = USBD_BOT_STATUS_NORMAL;
+    }
+
     if (SCSI_ProcessCmd(pdev, hmsc->cbw.bLUN, &hmsc->cbw.CB[0]) < 0)
     {
       if (hmsc->bot_state == USBD_BOT_NO_DATA)
@@ -450,6 +461,11 @@ static void  MSC_BOT_Abort(USBD_HandleTypeDef *pdev)
     (void)USBD_LL_StallEP(pdev, MSCInEpAdd);
     (void)USBD_LL_StallEP(pdev, MSCOutEpAdd);
   }
+  else
+  {
+    /* OpenOSC: the host's Bulk-In clear-halt asks for this command's CSW. */
+    hmsc->bot_status = USBD_BOT_STATUS_ABORTED;
+  }
 }
 
 /**
@@ -489,8 +505,13 @@ void  MSC_BOT_CplClrFeature(USBD_HandleTypeDef *pdev, uint8_t epnum)
       MSC_BOT_SendCSW(pdev, USBD_CSW_CMD_FAILED);
     }
   }
-  else if (((epnum & 0x80U) == 0x80U) && (hmsc->bot_status != USBD_BOT_STATUS_RECOVERY))
+  else if (((epnum & 0x80U) == 0x80U) && (hmsc->bot_status == USBD_BOT_STATUS_ABORTED))
   {
+    /* OpenOSC: the CSW is for the command MSC_BOT_Abort rejected; a Bulk-In clear-halt
+       with no such command gets none. The state FAILED_CSW repeats this CSW until it is
+       delivered and receives the next CBW only then. */
+    hmsc->bot_status = USBD_BOT_STATUS_NORMAL;
+    hmsc->bot_state = USBD_BOT_FAILED_CSW;
     MSC_BOT_SendCSW(pdev, USBD_CSW_CMD_FAILED);
   }
   else

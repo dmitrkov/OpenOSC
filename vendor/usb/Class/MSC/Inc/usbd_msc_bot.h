@@ -64,6 +64,7 @@ extern "C" {
 #define USBD_BOT_STATUS_NORMAL             0U
 #define USBD_BOT_STATUS_RECOVERY           1U
 #define USBD_BOT_STATUS_ERROR              2U
+#define USBD_BOT_STATUS_ABORTED            3U       /* OpenOSC: a rejected command waits for its CSW */
 
 
 #define USBD_DIR_IN                        0U

@@ -200,8 +200,10 @@ int8_t SCSI_ProcessCmd(USBD_HandleTypeDef *pdev, uint8_t lun, uint8_t *cmd)
       break;
 
     default:
+      /* OpenOSC: a command this device does not serve is a command that failed (BOT 1.0,
+         section 6.6.4), with its CSW. The status ERROR, which halts both pipes until a
+         Reset Recovery, is for a CBW that is not valid. */
       SCSI_SenseCode(pdev, lun, ILLEGAL_REQUEST, INVALID_CDB);
-      hmsc->bot_status = USBD_BOT_STATUS_ERROR;
       ret = -1;
       break;
   }
@@ -977,11 +979,14 @@ static int8_t SCSI_Write12(USBD_HandleTypeDef *pdev, uint8_t lun, uint8_t *param
       return -1;
     }
 
+    /* OpenOSC: the two checks below leave the state idle, as SCSI_Write10 does: the host
+       has its data to send, so MSC_BOT_Abort ends the transfer by a Bulk-Out halt before
+       the CSW (BOT 1.0, section 6.7.3). */
+
     /* Check whether Media is ready */
     if (((USBD_StorageTypeDef *)pdev->pUserData[pdev->classId])->IsReady(lun) != 0)
     {
       SCSI_SenseCode(pdev, lun, NOT_READY, MEDIUM_NOT_PRESENT);
-      hmsc->bot_state = USBD_BOT_NO_DATA;
       return -1;
     }
 
@@ -989,7 +994,6 @@ static int8_t SCSI_Write12(USBD_HandleTypeDef *pdev, uint8_t lun, uint8_t *param
     if (((USBD_StorageTypeDef *)pdev->pUserData[pdev->classId])->IsWriteProtected(lun) != 0)
     {
       SCSI_SenseCode(pdev, lun, NOT_READY, WRITE_PROTECTED);
-      hmsc->bot_state = USBD_BOT_NO_DATA;
       return -1;
     }
 
