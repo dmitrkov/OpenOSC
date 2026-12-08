@@ -1,10 +1,13 @@
 // The Bulk-Only Transport of Recovery's USB disk (vendor/usb/Class/MSC/Src/usbd_msc_bot.c, with the SCSI
-// layer beside it) when the storage fails a write inside a WRITE command's data stage, and when the device
-// rejects a command after a reset. Expected behaviour: USB Mass Storage Class Bulk-Only Transport 1.0, 6.7.3
-// (the device ends the transfer early by stalling the Bulk-Out pipe; the host clears that pipe, then reads
-// the status, and after a stall there clears Bulk-In and reads it again; the residue is the data not
-// processed), 5.2 (the status wrapper), 5.3.4 (Reset Recovery: reset, Bulk-In, Bulk-Out) and 6.6.1 (a
-// command wrapper that is not valid halts both pipes until a Reset Recovery).
+// layer beside it) when a command fails: the storage fails a write or a read inside the data stage, the
+// device rejects a command at the command stage (an address past the volume, no medium, a command it does
+// not serve), before and after a reset; and what a Bulk-In clear-halt is answered with. Expected behaviour:
+// USB Mass Storage Class Bulk-Only Transport 1.0. 6.7.3: the device ends a transfer from the host early by
+// stalling the Bulk-Out pipe; the host clears that pipe, then reads the status, and after a stall there
+// clears Bulk-In and reads it again; the residue is the data not processed. 6.7.2: a transfer to the host
+// ends early by a Bulk-In stall. 6.7.1: a command without data. 6.6.4: a command that failed gets the status
+// Command Failed. 5.2: the status wrapper. 5.3.4: Reset Recovery (reset, Bulk-In, Bulk-Out). 6.6.1: a
+// command wrapper that is not valid halts both pipes until a Reset Recovery.
 #include "usbd_msc.h"
 #include <unity.h>
 #include <cstring>
@@ -19,7 +22,7 @@ USBD_HandleTypeDef device;
 USBD_MSC_BOT_HandleTypeDef msc;
 
 struct Bus {
-    unsigned outStalls, inStalls, statuses, commandArms, stored;
+    unsigned outStalls, inStalls, statuses, commandArms, stored, sent; // stored: sectors; sent: bytes of data.
     uint32_t received;
     USBD_MSC_BOT_CSWTypeDef status;
 } bus;
@@ -33,7 +36,7 @@ int8_t capacity(uint8_t, uint32_t *count, uint16_t *size) {
     *size = uint16_t(Sector);
     return 0;
 }
-int8_t read(uint8_t, uint8_t *, uint32_t, uint16_t) { return 0; }
+int8_t read(uint8_t, uint8_t *, uint32_t, uint16_t) { return storageFails ? -1 : 0; }
 int8_t write(uint8_t, uint8_t *, uint32_t, uint16_t count) {
     if (storageFails) return -1;
     bus.stored += count;
@@ -92,6 +95,11 @@ void chunk(uint32_t bytes, bool stored) {
 // The host's CLEAR_FEATURE(ENDPOINT_HALT), as the class's setup handler passes it on.
 void clearHalt(uint8_t endpoint) { MSC_BOT_CplClrFeature(&device, endpoint); }
 void statusDelivered() { MSC_BOT_DataIn(&device, In); }
+// A chunk of a READ's data reached the host; the storage reads the next one, or fails to.
+void dataDelivered(bool nextRead) {
+    storageFails = !nextRead;
+    MSC_BOT_DataIn(&device, In);
+}
 // Two of three sectors stay unwritten: the second chunk fails with the third still to come.
 void failSecondOfThree() {
     beginWrite(3);
@@ -183,6 +191,8 @@ USBD_StatusTypeDef USBD_LL_Transmit(USBD_HandleTypeDef *, uint8_t endpoint, uint
     if (endpoint == In && size == USBD_BOT_CSW_LENGTH) {
         ++bus.statuses;
         std::memcpy(&bus.status, data, size);
+    } else if (endpoint == In) {
+        bus.sent += size;
     }
     return USBD_OK;
 }
@@ -335,6 +345,67 @@ void test_a_rejected_read_after_a_reset_is_answered_failed() {
     resetRecovery();
     assertRejectedReadIsAnswered();
 }
+// The host may answer a rejected command with a Reset Recovery in place of the clear-halt: the reset's own
+// clear-halts ask for no status then either, and the next command is served.
+void test_a_reset_after_a_rejected_command_leaves_it_without_a_status() {
+    beginWrite(1, Sectors);
+    resetRecovery();
+    TEST_ASSERT_EQUAL_UINT(0, bus.statuses);
+    TEST_ASSERT_EQUAL_UINT(1, bus.commandArms);
+    beginWrite(1);
+    chunk(Sector, true);
+    TEST_ASSERT_EQUAL_UINT(1, bus.statuses);
+    assertStatus(USBD_CSW_CMD_PASSED, 0);
+}
+void test_a_read_is_sent_sector_by_sector_and_passes() {
+    beginRead(2, 0);
+    TEST_ASSERT_EQUAL_UINT(Sector, bus.sent);
+    dataDelivered(true);
+    TEST_ASSERT_EQUAL_UINT(2 * Sector, bus.sent);
+    TEST_ASSERT_EQUAL_UINT(0, bus.statuses);
+    statusDelivered(); // The last of the data: the status follows.
+    TEST_ASSERT_EQUAL_UINT(1, bus.statuses);
+    assertStatus(USBD_CSW_CMD_PASSED, 0);
+    TEST_ASSERT_EQUAL_UINT(0, bus.inStalls);
+}
+// A read the storage fails after some of its data went out (6.7.2, case 5: the device sends less than the
+// host expects). The status must not go out where the host reads data: the device halts Bulk-In, the host
+// keeps what it received, clears the pipe and reads the status: failed, the sectors not sent as the residue.
+void assertFailedReadIsAnswered(uint32_t sectors, uint32_t sent) {
+    const Bus before = bus;
+    beginRead(sectors, 0);
+    for (uint32_t sector = 1; sector < sent; ++sector) dataDelivered(true);
+    dataDelivered(false);
+    TEST_ASSERT_EQUAL_UINT(before.sent + sent * Sector, bus.sent);
+    TEST_ASSERT_EQUAL_UINT(before.inStalls + 1, bus.inStalls);
+    TEST_ASSERT_EQUAL_UINT(before.outStalls, bus.outStalls);
+    TEST_ASSERT_EQUAL_UINT(before.statuses, bus.statuses);
+    TEST_ASSERT_EQUAL_UINT(before.commandArms, bus.commandArms);
+    clearHalt(In);
+    TEST_ASSERT_EQUAL_UINT(before.statuses + 1, bus.statuses);
+    assertStatus(USBD_CSW_CMD_FAILED, (sectors - sent) * Sector);
+    assertNextCommandFollowsTheStatus(before);
+    beginWrite(1);
+    chunk(Sector, true);
+    assertStatus(USBD_CSW_CMD_PASSED, 0);
+}
+void test_a_failed_read_with_data_still_to_come_halts_bulk_in() {
+    assertFailedReadIsAnswered(3, 1);
+}
+void test_a_failed_read_of_the_last_sector_halts_bulk_in() {
+    assertFailedReadIsAnswered(3, 2);
+}
+// The first sector cannot be read: the command is rejected before any data.
+void test_a_failed_read_of_the_first_sector_halts_bulk_in() {
+    storageFails = true;
+    beginRead(3, 0);
+    TEST_ASSERT_EQUAL_UINT(0, bus.sent);
+    TEST_ASSERT_EQUAL_UINT(1, bus.inStalls);
+    TEST_ASSERT_EQUAL_UINT(0, bus.statuses);
+    clearHalt(In);
+    TEST_ASSERT_EQUAL_UINT(1, bus.statuses);
+    assertStatus(USBD_CSW_CMD_FAILED, 3 * Sector);
+}
 // The host clears a halted Bulk-In to read a status the device owes (6.7.1 to 6.7.3). A clear-halt with no
 // rejected command waiting is no request for a status: one sent then is read with the next command.
 void test_a_bulk_in_clear_halt_with_no_command_waiting_sends_no_status() {
@@ -439,6 +510,11 @@ int main() {
     RUN_TEST(test_a_rejected_write_after_a_reset_and_a_served_one_is_answered_failed);
     RUN_TEST(test_a_rejected_read_is_answered_failed);
     RUN_TEST(test_a_rejected_read_after_a_reset_is_answered_failed);
+    RUN_TEST(test_a_reset_after_a_rejected_command_leaves_it_without_a_status);
+    RUN_TEST(test_a_read_is_sent_sector_by_sector_and_passes);
+    RUN_TEST(test_a_failed_read_with_data_still_to_come_halts_bulk_in);
+    RUN_TEST(test_a_failed_read_of_the_last_sector_halts_bulk_in);
+    RUN_TEST(test_a_failed_read_of_the_first_sector_halts_bulk_in);
     RUN_TEST(test_a_bulk_in_clear_halt_with_no_command_waiting_sends_no_status);
     RUN_TEST(test_a_reset_whose_clear_halts_come_after_the_next_command_sends_no_extra_status);
     RUN_TEST(test_a_rejected_commands_status_is_repeated_only_until_it_is_delivered);

@@ -198,7 +198,10 @@ void MSC_BOT_DataIn(USBD_HandleTypeDef *pdev, uint8_t epnum)
     case USBD_BOT_DATA_IN:
       if (SCSI_ProcessCmd(pdev, hmsc->cbw.bLUN, &hmsc->cbw.CB[0]) < 0)
       {
-        MSC_BOT_SendCSW(pdev, USBD_CSW_CMD_FAILED);
+        /* OpenOSC: the host still reads data, so the device ends the transfer by a Bulk-In
+           halt and sends the CSW after the clear-halt (BOT 1.0, section 6.7.2), not a CSW
+           where the host takes it for data. */
+        MSC_BOT_Abort(pdev);
       }
       break;
 
@@ -504,9 +507,9 @@ void  MSC_BOT_CplClrFeature(USBD_HandleTypeDef *pdev, uint8_t epnum)
   }
   else if (((epnum & 0x80U) == 0x80U) && (hmsc->bot_status == USBD_BOT_STATUS_ABORTED))
   {
-    /* OpenOSC: only for a command MSC_BOT_Abort rejected. The library sent a CSW for any
-       Bulk-In clear-halt outside a Reset Recovery, with no command to answer. The state
-       FAILED_CSW repeats this CSW until it is delivered and receives the next CBW only then. */
+    /* OpenOSC: the CSW is for the command MSC_BOT_Abort rejected; a Bulk-In clear-halt
+       with no such command gets none. The state FAILED_CSW repeats this CSW until it is
+       delivered and receives the next CBW only then. */
     hmsc->bot_status = USBD_BOT_STATUS_NORMAL;
     hmsc->bot_state = USBD_BOT_FAILED_CSW;
     MSC_BOT_SendCSW(pdev, USBD_CSW_CMD_FAILED);
