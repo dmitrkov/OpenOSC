@@ -2,7 +2,9 @@
 #define LV_CONF_H
 #define LV_COLOR_FORMAT_DEFAULT LV_COLOR_FORMAT_RGB565
 #define LV_USE_OS LV_OS_NONE
-#define LV_MEM_SIZE (60 * 1024U) /* Peak use 42 KiB in the native UI review; AXI also holds the 512 KiB arena. */
+// Peak use measured on a ZT703S: 44 984 bytes (0.23.18-dk.6, Ukrainian, in the Scope; SYSTem:MEMory?,
+// docs/WATCHDOG.md); the native UI review once gave 42 KiB. AXI also holds the 512 KiB arena.
+#define LV_MEM_SIZE (60 * 1024U)
 // Temporary LVGL image/layer buffers can be handed to DMA2D as well as objects.
 #define LV_ATTRIBUTE_LARGE_RAM_ARRAY __attribute__((section(".lvgl_heap"), aligned(32)))
 #define LV_DEF_REFR_PERIOD 6
