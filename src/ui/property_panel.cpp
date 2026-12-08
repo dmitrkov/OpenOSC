@@ -164,6 +164,14 @@ void ApplicationView::connectPhone(const char *code, const char *network, const 
     const bool coded = qrCode && qrCode->encode(code);
     if (coded) qrCode->create(menu_, Left, Top, Side);
     int y = Top;
+    if (qrCode && !coded && code && *code) { // More than the largest code holds (fork #48): the texts below still connect.
+        auto *note = label(menu_, tr(TextId::ForkQrTooLong), Left, y);
+        lv_obj_set_width(note, 288);
+        lv_label_set_long_mode(note, LV_LABEL_LONG_MODE_WRAP);
+        lv_obj_set_style_text_color(note, lv_color_hex(menuPalette_.secondary), 0);
+        lv_obj_update_layout(note);
+        y += std::max<int>(16, lv_obj_get_height(note)) + 6;
+    }
     const auto pair = [&](TextId name, const char *value) {
         if (!value || !*value) return;
         auto *caption = label(menu_, tr(name), coded ? TextX : Left, y);

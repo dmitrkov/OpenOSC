@@ -1277,6 +1277,7 @@
         },
         "companion_find_networks": "Знайти мережі Wi-Fi",
         "fork_connect_phone": "Підключити телефон",
+        "fork_qr_too_long": "Задовго для QR-коду",
         "companion_wifi_scpi": "SCPI через Wi-Fi",
         "companion_bluetooth": "Bluetooth LE",
         "companion_sleep_idle": "Сон у простої",

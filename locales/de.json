@@ -322,6 +322,7 @@
     "companion_tx_power": "WLAN-Sendeleistung",
     "companion_find_networks": "WLAN-Netzwerke suchen",
     "fork_connect_phone": "Telefon verbinden",
+    "fork_qr_too_long": "Zu lang für einen QR-Code",
     "companion_wifi_scpi": "WLAN-SCPI",
     "companion_bluetooth": "Bluetooth LE",
     "companion_sleep_idle": "Bei Inaktivität in Standby",

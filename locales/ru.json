@@ -1226,6 +1226,7 @@
         },
         "companion_find_networks": "Найти сети Wi-Fi",
         "fork_connect_phone": "Подключить телефон",
+        "fork_qr_too_long": "Слишком длинно для QR-кода",
         "companion_wifi_scpi": "SCPI по Wi-Fi",
         "companion_bluetooth": "Bluetooth LE",
         "companion_sleep_idle": "Сон при простое",
