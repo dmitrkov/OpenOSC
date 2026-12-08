@@ -13,13 +13,16 @@ constexpr int column(unsigned index) { return Left + int(index) * (Width + Gap);
 // Kibibytes with three decimals, rounded: "1023.969". A step is under 1 byte, so a nonzero amount never
 // shows as 0.000 (32 free bytes are "0.031"); the floor keeps that true whatever the rounding.
 struct Kib {
-    struct Thousandths { unsigned long value; };
+    struct Thousandths { uint32_t value; };
     char text[16];
-    static unsigned long thousandths(uint32_t bytes) {
-        const auto value = static_cast<unsigned long>((uint64_t(bytes) * 1000 + 512) / 1024);
+    static uint32_t thousandths(uint32_t bytes) {
+        const auto value = static_cast<uint32_t>((uint64_t(bytes) * 1000 + 512) / 1024);
         return bytes && !value ? 1 : value;
     }
-    explicit Kib(Thousandths shown) { std::snprintf(text, sizeof text, "%lu.%03lu", shown.value / 1000, shown.value % 1000); }
+    explicit Kib(Thousandths shown) {
+        std::snprintf(text, sizeof text, "%lu.%03lu", static_cast<unsigned long>(shown.value / 1000),
+                      static_cast<unsigned long>(shown.value % 1000));
+    }
     explicit Kib(uint32_t bytes) : Kib(Thousandths{thousandths(bytes)}) {}
     operator const char *() const & { return text; }
     operator const char *() const && = delete;
