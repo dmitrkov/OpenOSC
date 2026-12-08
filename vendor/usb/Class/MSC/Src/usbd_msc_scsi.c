@@ -200,8 +200,10 @@ int8_t SCSI_ProcessCmd(USBD_HandleTypeDef *pdev, uint8_t lun, uint8_t *cmd)
       break;
 
     default:
+      /* OpenOSC: a command this device does not serve is a command that failed (BOT 1.0,
+         section 6.6.4), with its CSW. The status ERROR here halted both pipes until a Reset
+         Recovery, as for a CBW that is not valid. */
       SCSI_SenseCode(pdev, lun, ILLEGAL_REQUEST, INVALID_CDB);
-      hmsc->bot_status = USBD_BOT_STATUS_ERROR;
       ret = -1;
       break;
   }

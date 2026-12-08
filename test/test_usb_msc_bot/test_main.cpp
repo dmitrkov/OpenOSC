@@ -40,22 +40,31 @@ int8_t write(uint8_t, uint8_t *, uint32_t, uint16_t count) {
 int8_t maxLun() { return 0; }
 USBD_StorageTypeDef storage = {ok, capacity, ok, ok, read, write, maxLun, nullptr};
 
-// The host's WRITE(10) or READ(10) of `sectors` sectors from sector `first` arrives in its command wrapper.
-void begin(uint8_t command, uint32_t sectors, uint32_t first) {
+// A valid command wrapper in msc.cbw: `command` in a block of `commandLength` bytes, with `length` bytes of
+// data to follow, to the host if `dataIn` (the direction bit).
+void wrap(uint8_t command, uint8_t commandLength, uint32_t length, bool dataIn) {
     std::memset(&msc.cbw, 0, sizeof msc.cbw);
     msc.cbw.dSignature = USBD_BOT_CBW_SIGNATURE;
     msc.cbw.dTag = Tag;
-    msc.cbw.dDataLength = sectors * Sector;
-    msc.cbw.bmFlags = command == SCSI_READ10 ? 0x80 : 0; // The direction bit: Data-In.
-    msc.cbw.bCBLength = 10;
+    msc.cbw.dDataLength = length;
+    msc.cbw.bmFlags = dataIn ? 0x80 : 0;
+    msc.cbw.bCBLength = commandLength;
     msc.cbw.CB[0] = command;
+}
+// The wrapper in msc.cbw arrives from the host.
+void arrive() {
+    bus.received = USBD_BOT_CBW_LENGTH;
+    MSC_BOT_DataOut(&device, Out);
+}
+// The host's WRITE(10) or READ(10) of `sectors` sectors from sector `first` arrives in its command wrapper.
+void begin(uint8_t command, uint32_t sectors, uint32_t first) {
+    wrap(command, 10, sectors * Sector, command == SCSI_READ10);
     msc.cbw.CB[2] = uint8_t(first >> 24);
     msc.cbw.CB[3] = uint8_t(first >> 16);
     msc.cbw.CB[4] = uint8_t(first >> 8);
     msc.cbw.CB[5] = uint8_t(first);
     msc.cbw.CB[8] = uint8_t(sectors);
-    bus.received = USBD_BOT_CBW_LENGTH;
-    MSC_BOT_DataOut(&device, Out);
+    arrive();
 }
 void beginWrite(uint32_t sectors, uint32_t first = 0) { begin(SCSI_WRITE10, sectors, first); }
 void beginRead(uint32_t sectors, uint32_t first) { begin(SCSI_READ10, sectors, first); }
@@ -63,8 +72,13 @@ void beginRead(uint32_t sectors, uint32_t first) { begin(SCSI_READ10, sectors, f
 void beginInvalid() {
     std::memset(&msc.cbw, 0, sizeof msc.cbw);
     msc.cbw.dDataLength = Sector;
-    bus.received = USBD_BOT_CBW_LENGTH;
-    MSC_BOT_DataOut(&device, Out);
+    arrive();
+}
+// A valid wrapper with a command the SCSI layer does not serve: ATA PASS-THROUGH(16), 85h, which the disk
+// health tools of a host send.
+void beginUnserved(uint32_t length, bool dataIn) {
+    wrap(0x85, 16, length, dataIn);
+    arrive();
 }
 void chunk(uint32_t bytes, bool stored) {
     bus.received = bytes;
@@ -109,6 +123,23 @@ void assertRejectedWriteIsAnswered() {
     TEST_ASSERT_EQUAL_UINT(before.commandArms + 1, bus.commandArms);
     TEST_ASSERT_EQUAL_UINT8(USBD_BOT_IDLE, msc.bot_state);
     TEST_ASSERT_EQUAL_UINT(before.stored, bus.stored);
+}
+// A command the device does not serve is a command that failed (6.6.4: the status is Command Failed), not a
+// wrapper that is not valid. The host gets its status as for any failed command (6.7.1 to 6.7.3: it clears a
+// halted Bulk-Out, asks for the status, and if Bulk-In is halted clears it and asks again), with all of
+// the announced length as the residue, and its next command is served.
+void assertUnservedCommandFails(uint32_t length, bool dataIn) {
+    const Bus before = bus;
+    beginUnserved(length, dataIn);
+    TEST_ASSERT_EQUAL_UINT(before.outStalls + (length && !dataIn ? 1 : 0), bus.outStalls); // Its data must not come.
+    if (bus.outStalls > before.outStalls) clearHalt(Out);
+    if (bus.statuses == before.statuses && bus.inStalls > before.inStalls) clearHalt(In);
+    TEST_ASSERT_EQUAL_UINT(before.statuses + 1, bus.statuses);
+    assertStatus(USBD_CSW_CMD_FAILED, length);
+    TEST_ASSERT_EQUAL_UINT8(USBD_BOT_IDLE, msc.bot_state);
+    beginWrite(1);
+    chunk(Sector, true);
+    assertStatus(USBD_CSW_CMD_PASSED, 0);
 }
 // A READ the device rejects at the command, one sector past the volume's end (6.7.2, case 4: the host
 // expects data, the device sends none). The device halts Bulk-In; the host clears it and reads the status:
@@ -280,6 +311,15 @@ void test_a_rejected_read_after_a_reset_is_answered_failed() {
     resetRecovery();
     assertRejectedReadIsAnswered();
 }
+void test_a_command_the_device_does_not_serve_fails_without_data() {
+    assertUnservedCommandFails(0, false);
+}
+void test_a_command_the_device_does_not_serve_fails_with_data_from_the_host() {
+    assertUnservedCommandFails(Sector, false);
+}
+void test_a_command_the_device_does_not_serve_fails_with_data_to_the_host() {
+    assertUnservedCommandFails(Sector, true);
+}
 // A command wrapper that is not valid halts both pipes until a Reset Recovery, whatever the host clears
 // (6.6.1), after an earlier reset too.
 void test_an_invalid_command_after_a_reset_halts_both_pipes_until_the_next_reset() {
@@ -330,6 +370,9 @@ int main() {
     RUN_TEST(test_a_rejected_write_after_a_reset_and_a_served_one_is_answered_failed);
     RUN_TEST(test_a_rejected_read_is_answered_failed);
     RUN_TEST(test_a_rejected_read_after_a_reset_is_answered_failed);
+    RUN_TEST(test_a_command_the_device_does_not_serve_fails_without_data);
+    RUN_TEST(test_a_command_the_device_does_not_serve_fails_with_data_from_the_host);
+    RUN_TEST(test_a_command_the_device_does_not_serve_fails_with_data_to_the_host);
     RUN_TEST(test_an_invalid_command_after_a_reset_halts_both_pipes_until_the_next_reset);
     return UNITY_END();
 }
