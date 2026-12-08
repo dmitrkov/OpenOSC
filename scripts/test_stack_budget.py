@@ -30,8 +30,9 @@ def tool(name):
     return found
 
 
-def symbols(elf):
-    out = subprocess.run([tool("arm-none-eabi-nm"), str(elf)], capture_output=True, text=True, check=True).stdout
+def symbols(elf, *options):
+    """Name to address, as nm lists them; options: nm's own (-g: the global ones only)."""
+    out = subprocess.run([tool("arm-none-eabi-nm"), *options, str(elf)], capture_output=True, text=True, check=True).stdout
     table = {}
     for line in out.splitlines():
         parts = line.split()

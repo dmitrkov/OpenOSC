@@ -64,11 +64,12 @@ jobs:
           (cd "$directory/assets" && sha256sum --check ../SHA256SUMS)
           echo "directory=$directory" >> "$GITHUB_OUTPUT"
 
-      # The release build above keeps nothing in .pio/build: the check reads a plain build of its own.
-      - name: Check the stack budget
+      # The release build above keeps nothing in .pio/build: the checks read a plain build of their own.
+      - name: Check the stack budget and that no C heap is linked
         run: |
           pio run -e firmware
           python scripts/test_stack_budget.py
+          python scripts/test_no_heap.py
 
       - name: Upload firmware packages
         uses: actions/upload-artifact@v7
