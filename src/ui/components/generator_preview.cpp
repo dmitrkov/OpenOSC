@@ -47,7 +47,7 @@ void GeneratorPreview::draw(lv_event_t *event) {
     auto &self = *static_cast<GeneratorPreview *>(lv_event_get_user_data(event));
     if (!self.valid_) return;
     lv_area_t area;
-    lv_obj_get_coords(self.object_, &area);
+    lv_obj_get_coords(lv_event_get_target_obj(event), &area); // The object drawn, whichever object_ is now.
     const int width = lv_area_get_width(&area), height = lv_area_get_height(&area);
     if (height < 24 || width < 2) return;
     lv_draw_label_dsc_t label;

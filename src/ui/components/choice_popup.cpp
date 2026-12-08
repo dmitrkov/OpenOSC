@@ -14,7 +14,8 @@ void ChoicePopup::show(lv_obj_t *menu, int top, const PropertyList &list, unsign
         // The menu deletes the list with its other children (a new page, a rebuilt view): nothing here
         // outlives it, whoever cleaned the menu.
         lv_obj_add_event_cb(box_, [](lv_event_t *event) {
-            static_cast<ChoicePopup *>(lv_event_get_user_data(event))->reset();
+            auto &self = *static_cast<ChoicePopup *>(lv_event_get_user_data(event));
+            if (self.box_ == lv_event_get_target_obj(event)) self.reset(); // Not a newer list's.
         }, LV_EVENT_DELETE, this);
     }
     const unsigned options = list.options(row), current = list.option(row);

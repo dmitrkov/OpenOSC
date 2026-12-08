@@ -70,9 +70,10 @@ void ApplicationView::properties(const ui::PropertyList &properties, const ui::P
     lv_obj_set_style_text_align(counter, LV_TEXT_ALIGN_RIGHT, 0);
     rows.draw(menuContent_, menu_, properties, navigator, menuPalette_);
     if (const auto *draft=properties.preview()) {
-        if (!draftPreviewObject_) draftPreviewObject_=draftPreview_.create(menu_);
-        lv_obj_set_pos(draftPreviewObject_,10,130); lv_obj_set_size(draftPreviewObject_,284,36);
-        lv_obj_set_hidden(draftPreviewObject_,false);
+        auto *object=draftPreview_.object();
+        if (!object) object=draftPreview_.create(menu_);
+        lv_obj_set_pos(object,10,130); lv_obj_set_size(object,284,36);
+        lv_obj_set_hidden(object,false);
         unsigned points; uint32_t revision;
         const uint16_t *samples=properties.previewSamples(points,revision);
         draftPreview_.update(*draft,shown().generator,samples,points,revision);
@@ -164,7 +165,9 @@ void ApplicationView::connectPhone(const char *code, const char *network, const 
     const bool coded = qrCode && qrCode->encode(code);
     if (coded) qrCode->create(menu_, Left, Top, Side);
     int y = Top;
-    if (qrCode && !coded && code && *code) { // More than the largest code holds (fork #48): the texts below still connect.
+    // More than the largest code holds (fork #48): the texts below still connect. Not said for a code that
+    // has no object to draw it: too long would be untrue there.
+    if (qrCode && !coded && code && *code) {
         auto *note = label(menu_, tr(TextId::ForkQrTooLong), Left, y);
         lv_obj_set_width(note, 288);
         lv_label_set_long_mode(note, LV_LABEL_LONG_MODE_WRAP);

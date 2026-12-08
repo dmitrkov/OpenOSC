@@ -677,14 +677,19 @@ int main(int argc, char **argv) {
         begin("connect-phone-off");
         view.connectPhone("", "", nullptr, "");
         shot(display);
-        // The module's longest password, every character one the code escapes: more than the largest code
-        // holds, so the page says why it draws none (fork #48) and still shows the texts.
+        // More than the largest code holds, so the page says why it draws none (fork #48) and still shows the
+        // texts. The widest such page: the longest network name and password in the widest letter, with just
+        // enough escaped characters (42) to take the text past the code's 154 bytes.
         begin("connect-phone-long");
-        char longPassword[companion::PasswordBytes + 1], longCode[ui::QrCode::wifiBytes(companion::SsidBytes, companion::PasswordBytes)];
-        std::memset(longPassword, ';', companion::PasswordBytes);
+        char longName[companion::SsidBytes + 1], longPassword[companion::PasswordBytes + 1];
+        char longCode[ui::QrCode::wifiBytes(companion::SsidBytes, companion::PasswordBytes)];
+        std::memset(longName, 'W', companion::SsidBytes);
+        longName[companion::SsidBytes] = '\0';
+        std::memset(longPassword, 'W', companion::PasswordBytes);
+        std::memset(longPassword, ';', 42);
         longPassword[companion::PasswordBytes] = '\0';
-        ui::QrCode::wifi(longCode, sizeof longCode, "OpenOSC-FB92CC", longPassword);
-        view.connectPhone(longCode, "OpenOSC-FB92CC", longPassword, "192.168.4.1");
+        ui::QrCode::wifi(longCode, sizeof longCode, longName, longPassword);
+        view.connectPhone(longCode, longName, longPassword, "192.168.4.1");
         shot(display);
         if (!labelShown(lv_screen_active(), tr(TextId::ForkQrTooLong))) {
             std::printf("%s %s FAILED: no \"%s\" where the code does not fit\n", language.c_str(), screen.c_str(), tr(TextId::ForkQrTooLong));
