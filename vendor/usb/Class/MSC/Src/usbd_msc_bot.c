@@ -301,6 +301,14 @@ static void  MSC_BOT_CBW_Decode(USBD_HandleTypeDef *pdev)
   }
   else
   {
+    /* OpenOSC: a valid command ends the host's Reset Recovery (BOT 1.0, section 5.3.4). The
+       status stayed RECOVERY until the next configuration, and a command rejected here got
+       neither its Bulk-Out halt nor its CSW. */
+    if (hmsc->bot_status == USBD_BOT_STATUS_RECOVERY)
+    {
+      hmsc->bot_status = USBD_BOT_STATUS_NORMAL;
+    }
+
     if (SCSI_ProcessCmd(pdev, hmsc->cbw.bLUN, &hmsc->cbw.CB[0]) < 0)
     {
       if (hmsc->bot_state == USBD_BOT_NO_DATA)

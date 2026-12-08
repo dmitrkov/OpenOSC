@@ -1,9 +1,10 @@
 // The Bulk-Only Transport of Recovery's USB disk (vendor/usb/Class/MSC/Src/usbd_msc_bot.c, with the SCSI
-// layer beside it) when the storage fails a write inside a WRITE command's data stage. Expected behaviour:
-// USB Mass Storage Class Bulk-Only Transport 1.0, 6.7.3 (the device ends the transfer early by stalling
-// the Bulk-Out pipe; the host clears that pipe, then reads the status, and after a stall there clears
-// Bulk-In and reads it again; the residue is the data not processed), 5.2 (the status wrapper) and 5.3.4
-// (Reset Recovery: reset, Bulk-In, Bulk-Out).
+// layer beside it) when the storage fails a write inside a WRITE command's data stage, and when the device
+// rejects a command after a reset. Expected behaviour: USB Mass Storage Class Bulk-Only Transport 1.0, 6.7.3
+// (the device ends the transfer early by stalling the Bulk-Out pipe; the host clears that pipe, then reads
+// the status, and after a stall there clears Bulk-In and reads it again; the residue is the data not
+// processed), 5.2 (the status wrapper), 5.3.4 (Reset Recovery: reset, Bulk-In, Bulk-Out) and 6.6.1 (a
+// command wrapper that is not valid halts both pipes until a Reset Recovery).
 #include "usbd_msc.h"
 #include <unity.h>
 #include <cstring>
@@ -39,15 +40,26 @@ int8_t write(uint8_t, uint8_t *, uint32_t, uint16_t count) {
 int8_t maxLun() { return 0; }
 USBD_StorageTypeDef storage = {ok, capacity, ok, ok, read, write, maxLun, nullptr};
 
-// The host's WRITE(10) of `sectors` sectors from the volume's start arrives in its command wrapper.
-void beginWrite(uint32_t sectors) {
+// The host's WRITE(10) of `sectors` sectors from sector `first` arrives in its command wrapper.
+void beginWrite(uint32_t sectors, uint32_t first = 0) {
     std::memset(&msc.cbw, 0, sizeof msc.cbw);
     msc.cbw.dSignature = USBD_BOT_CBW_SIGNATURE;
     msc.cbw.dTag = Tag;
     msc.cbw.dDataLength = sectors * Sector;
     msc.cbw.bCBLength = 10;
     msc.cbw.CB[0] = SCSI_WRITE10;
+    msc.cbw.CB[2] = uint8_t(first >> 24);
+    msc.cbw.CB[3] = uint8_t(first >> 16);
+    msc.cbw.CB[4] = uint8_t(first >> 8);
+    msc.cbw.CB[5] = uint8_t(first);
     msc.cbw.CB[8] = uint8_t(sectors);
+    bus.received = USBD_BOT_CBW_LENGTH;
+    MSC_BOT_DataOut(&device, Out);
+}
+// A command wrapper that is not valid (no signature), with data announced.
+void beginInvalid() {
+    std::memset(&msc.cbw, 0, sizeof msc.cbw);
+    msc.cbw.dDataLength = Sector;
     bus.received = USBD_BOT_CBW_LENGTH;
     MSC_BOT_DataOut(&device, Out);
 }
@@ -70,6 +82,30 @@ void assertStatus(uint8_t result, uint32_t residue) {
     TEST_ASSERT_EQUAL_HEX32(Tag, bus.status.dTag);
     TEST_ASSERT_EQUAL_UINT32(residue, bus.status.dDataResidue);
     TEST_ASSERT_EQUAL_UINT8(result, bus.status.bStatus);
+}
+// The rest of the host's Reset Recovery after its Bulk-Only Mass Storage Reset (5.3.4): Bulk-In, then Bulk-Out.
+void resetRecovery() {
+    MSC_BOT_Reset(&device);
+    clearHalt(In);
+    clearHalt(Out);
+}
+// A WRITE the device rejects at the command, one sector past the volume's end (6.7.3, case 9: the host
+// expects to send data, the device takes none). The device ends the transfer by halting Bulk-Out; the host
+// clears it and asks for the status, finds Bulk-In halted, clears that and reads the status: failed, with
+// the whole length as the residue.
+void assertRejectedWriteIsAnswered() {
+    const Bus before = bus;
+    beginWrite(1, Sectors);
+    TEST_ASSERT_EQUAL_UINT(before.outStalls + 1, bus.outStalls);
+    TEST_ASSERT_EQUAL_UINT(before.inStalls + 1, bus.inStalls);
+    clearHalt(Out);
+    TEST_ASSERT_EQUAL_UINT(before.statuses, bus.statuses);
+    clearHalt(In);
+    TEST_ASSERT_EQUAL_UINT(before.statuses + 1, bus.statuses);
+    assertStatus(USBD_CSW_CMD_FAILED, Sector);
+    TEST_ASSERT_EQUAL_UINT(before.commandArms + 1, bus.commandArms);
+    TEST_ASSERT_EQUAL_UINT8(USBD_BOT_IDLE, msc.bot_state);
+    TEST_ASSERT_EQUAL_UINT(before.stored, bus.stored);
 }
 }
 
@@ -202,6 +238,46 @@ void test_a_short_chunk_is_answered_at_once() {
     TEST_ASSERT_EQUAL_UINT(1, bus.commandArms);
     TEST_ASSERT_EQUAL_UINT8(USBD_BOT_IDLE, msc.bot_state);
 }
+void test_a_rejected_write_is_answered_failed() {
+    assertRejectedWriteIsAnswered();
+}
+// A reset ends with the next valid command: the device answers a rejected one as before the reset (fork #65).
+void test_a_rejected_write_after_a_reset_is_answered_failed() {
+    resetRecovery();
+    TEST_ASSERT_EQUAL_UINT(0, bus.statuses); // The reset's own clear-halts ask for no status.
+    assertRejectedWriteIsAnswered();
+}
+void test_a_rejected_write_after_a_reset_and_a_served_one_is_answered_failed() {
+    resetRecovery();
+    beginWrite(1);
+    chunk(Sector, true);
+    TEST_ASSERT_EQUAL_UINT(1, bus.statuses);
+    assertStatus(USBD_CSW_CMD_PASSED, 0);
+    assertRejectedWriteIsAnswered();
+}
+// A command wrapper that is not valid halts both pipes until a Reset Recovery, whatever the host clears
+// (6.6.1), after an earlier reset too.
+void test_an_invalid_command_after_a_reset_halts_both_pipes_until_the_next_reset() {
+    resetRecovery();
+    beginInvalid();
+    TEST_ASSERT_GREATER_THAN_UINT(0, bus.outStalls);
+    TEST_ASSERT_GREATER_THAN_UINT(0, bus.inStalls);
+    Bus before = bus;
+    clearHalt(In);
+    TEST_ASSERT_GREATER_THAN_UINT(before.inStalls, bus.inStalls);
+    before = bus;
+    clearHalt(Out);
+    TEST_ASSERT_GREATER_THAN_UINT(before.outStalls, bus.outStalls);
+    TEST_ASSERT_EQUAL_UINT(0, bus.statuses);
+    before = bus;
+    resetRecovery();
+    TEST_ASSERT_EQUAL_UINT(before.outStalls, bus.outStalls);
+    TEST_ASSERT_EQUAL_UINT(before.inStalls, bus.inStalls);
+    TEST_ASSERT_EQUAL_UINT(0, bus.statuses);
+    beginWrite(1);
+    chunk(Sector, true);
+    assertStatus(USBD_CSW_CMD_PASSED, 0);
+}
 void test_a_stored_chunk_neither_halts_nor_answers() {
     beginWrite(3);
     chunk(Sector, true);
@@ -224,5 +300,9 @@ int main() {
     RUN_TEST(test_a_failed_last_chunk_is_answered_at_once);
     RUN_TEST(test_a_short_chunk_is_answered_at_once);
     RUN_TEST(test_a_stored_chunk_neither_halts_nor_answers);
+    RUN_TEST(test_a_rejected_write_is_answered_failed);
+    RUN_TEST(test_a_rejected_write_after_a_reset_is_answered_failed);
+    RUN_TEST(test_a_rejected_write_after_a_reset_and_a_served_one_is_answered_failed);
+    RUN_TEST(test_an_invalid_command_after_a_reset_halts_both_pipes_until_the_next_reset);
     return UNITY_END();
 }
