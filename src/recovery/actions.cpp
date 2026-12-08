@@ -108,7 +108,7 @@ void RecoveryController::perform() {
     } else if (action_ == Action::Format) {
         formatStorage();
     } else {
-        if (!fs_.unmount() || !usb_.stop()) {
+        if (!fs_.unmount() || !releaseDisk()) {
             message("STORAGE ERROR", "CANNOT FINISH DISK OPERATIONS");
             return;
         }
