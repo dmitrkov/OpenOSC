@@ -360,7 +360,7 @@ void ApplicationController::showCompanion() {
     if (menu.page == Page::Phone) {
         // Access point: the code joins the module's own network. Station with an address: it opens the
         // web admin on a phone in the same network.
-        char code[192] = "", address[24] = "";
+        char code[ui::QrCode::wifiBytes(companion::SsidBytes, companion::PasswordBytes)] = "", address[24] = "";
         if (on && status.ip) ipv4(status.ip, address, sizeof address);
         const bool accessPoint = on && status.mode == Mode::AccessPoint;
         if (accessPoint) ui::QrCode::wifi(code, sizeof code, status.ssid, status.apPassword);

@@ -184,8 +184,7 @@ private:
     // cards keep the screen's colours, as under the decoder, Bode or Remote).
     const ui::MenuPalette *menuKeys() const;
     ui::ChoicePopup choicePopup_;
-    ui::GeneratorPreview draftPreview_;
-    lv_obj_t *draftPreviewObject_ = nullptr;
+    ui::GeneratorPreview draftPreview_; // Its object lives in the menu and goes with it (GeneratorPreview::object).
     ui::MenuContent menuContent_;
     bool menuRetained_ = false;
     lv_obj_t *menuUptime_ = nullptr;

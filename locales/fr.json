@@ -1156,6 +1156,7 @@
         "companion_tx_power": "Puissance TX Wi-Fi",
         "companion_find_networks": "Chercher réseaux Wi-Fi",
         "fork_connect_phone": "Connecter le téléphone",
+        "fork_qr_too_long": "Trop long pour un code QR",
         "companion_wifi_scpi": "SCPI Wi-Fi",
         "companion_bluetooth": "Bluetooth LE",
         "companion_sleep_idle": "Veille si inactif",

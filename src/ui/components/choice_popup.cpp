@@ -11,6 +11,12 @@ void ChoicePopup::show(lv_obj_t *menu, int top, const PropertyList &list, unsign
         lv_obj_remove_style_all(box_);
         lv_obj_set_scrollable(box_, false);
         counter_ = Elements::label(box_, "", 0, 2);
+        // The menu deletes the list with its other children (a new page, a rebuilt view): nothing here
+        // outlives it, whoever cleaned the menu.
+        lv_obj_add_event_cb(box_, [](lv_event_t *event) {
+            auto &self = *static_cast<ChoicePopup *>(lv_event_get_user_data(event));
+            if (self.box_ == lv_event_get_target_obj(event)) self.reset(); // Not a newer list's.
+        }, LV_EVENT_DELETE, this);
     }
     const unsigned options = list.options(row), current = list.option(row);
     if (draft >= options) draft = 0; // The list shrank while open (the navigator clamps at the next key).

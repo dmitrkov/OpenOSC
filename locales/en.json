@@ -1323,6 +1323,7 @@
         "companion_tx_power": "Wi-Fi TX power",
         "companion_find_networks": "Find Wi-Fi networks",
         "fork_connect_phone": "Connect phone",
+        "fork_qr_too_long": {"full": "Too long for a QR code", "note": "Connect phone page: the network name and password are too long to draw as a QR code; they follow as text"},
         "companion_wifi_scpi": "Wi-Fi SCPI",
         "companion_bluetooth": "Bluetooth LE",
         "companion_sleep_idle": "Sleep when idle",

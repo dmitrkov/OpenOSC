@@ -23,7 +23,7 @@ void ApplicationView::build(const Theme &theme) {
     host_.clear(); battery_.clear();
     if (menu_) lv_obj_delete(menu_);
     previewMenuIndex_ = -1;
-    menuContent_.reset(); menuRetained_=false; draftPreviewObject_=nullptr; menuUptime_=nullptr; sessionTrendLive_=false;
+    menuContent_.reset(); menuRetained_=false; menuUptime_=nullptr; sessionTrendLive_=false;
     if (toast_) lv_obj_delete(toast_);
     if (adjustment_) lv_obj_delete(adjustment_);
     adjustment_ = adjustmentTitle_ = adjustmentValue_ = nullptr;

@@ -138,6 +138,14 @@ void shot(lv_display_t *display) {
     labels(lv_layer_top());
     if (screenshots) bmp(directory + "/" + language + "-" + screen + ".bmp");
 }
+// A visible label with exactly `text`, anywhere under `object`.
+bool labelShown(lv_obj_t *object, const char *text) {
+    if (!visible(object)) return false;
+    if (lv_obj_check_type(object, &lv_label_class) && !std::strcmp(lv_label_get_text(object), text)) return true;
+    for (unsigned i = 0; i < lv_obj_get_child_count(object); ++i)
+        if (labelShown(lv_obj_get_child(object, int32_t(i)), text)) return true;
+    return false;
+}
 // The translated GEN note must stay above the graticule even when the plot is square.
 bool spectrumNote(ApplicationView &view, const char *expected) {
     auto *wave = view.element(ElementId::Waveform);
@@ -669,6 +677,24 @@ int main(int argc, char **argv) {
         begin("connect-phone-off");
         view.connectPhone("", "", nullptr, "");
         shot(display);
+        // More than the largest code holds, so the page says why it draws none (fork #48) and still shows the
+        // texts. The widest such page: the longest network name and password in the widest letter, with just
+        // enough escaped characters (42) to take the text past the code's 154 bytes.
+        begin("connect-phone-long");
+        char longName[companion::SsidBytes + 1], longPassword[companion::PasswordBytes + 1];
+        char longCode[ui::QrCode::wifiBytes(companion::SsidBytes, companion::PasswordBytes)];
+        std::memset(longName, 'W', companion::SsidBytes);
+        longName[companion::SsidBytes] = '\0';
+        std::memset(longPassword, 'W', companion::PasswordBytes);
+        std::memset(longPassword, ';', 42);
+        longPassword[companion::PasswordBytes] = '\0';
+        ui::QrCode::wifi(longCode, sizeof longCode, longName, longPassword);
+        view.connectPhone(longCode, longName, longPassword, "192.168.4.1");
+        shot(display);
+        if (!labelShown(lv_screen_active(), tr(TextId::ForkQrTooLong))) {
+            std::printf("%s %s FAILED: no \"%s\" where the code does not fit\n", language.c_str(), screen.c_str(), tr(TextId::ForkQrTooLong));
+            return 1;
+        }
         // The Wireless Module's idle rows (fork #14): "Stay awake while charging" beside its value.
         begin("companion-idle-rows");
         struct IdleRows final : ui::PropertyList {

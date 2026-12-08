@@ -21,6 +21,10 @@ public:
     // "WIFI:T:WPA;S:<ssid>;P:<password>;;" as phones' cameras read it (T:nopass without a password),
     // with the reserved characters escaped. Returns the length, 0 when `out` is too small.
     static size_t wifi(char *out, size_t capacity, const char *ssid, const char *password);
+    // The buffer of wifi()'s longest text for names of `ssid` and `password` bytes: every character escaped.
+    static constexpr size_t wifiBytes(size_t ssid, size_t password) {
+        return sizeof "WIFI:T:WPA;S:" - 1 + 2 * ssid + sizeof ";P:" - 1 + 2 * password + sizeof ";;";
+    }
 
 private:
     static void draw(lv_event_t *event);

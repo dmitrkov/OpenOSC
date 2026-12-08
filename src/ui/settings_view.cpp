@@ -58,11 +58,11 @@ void ApplicationView::menuFrame(ui::TextRef title, bool instrument, bool retaine
     lv_obj_set_hidden(menu_, false);
     lv_obj_set_style_border_width(menu_,1,0);
     if (!retained || !menuRetained_) {
-        lv_obj_clean(menu_); menuContent_.reset(); choicePopup_.reset(); draftPreviewObject_=nullptr; sessionTrendLive_=false;
+        lv_obj_clean(menu_); menuContent_.reset(); choicePopup_.reset(); sessionTrendLive_=false;
     }
     menuRetained_=retained;
     menuContent_.begin();
-    if (draftPreviewObject_) lv_obj_set_hidden(draftPreviewObject_,true);
+    if (auto *preview=draftPreview_.object()) lv_obj_set_hidden(preview,true);
     auto *heading = retained ? menuContent_.text(menu_,title.text(),10,4) : label(menu_, title.text(), 10, 4);
     const int headingWidth = showUptime ? 148 : 238;
     lv_obj_set_size(heading, headingWidth, 22);

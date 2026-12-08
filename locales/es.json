@@ -1692,6 +1692,7 @@
             "short": "Potencia TX"
         },
         "fork_connect_phone": "Conectar teléfono",
+        "fork_qr_too_long": "Demasiado largo para un código QR",
         "companion_find_networks": {
             "full": "Buscar redes Wi-Fi",
             "short": "Buscar redes"
