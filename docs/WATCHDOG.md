@@ -119,9 +119,10 @@ above the guard with a reserve. `SYSTem:STACk?` gives the measured margin on the
 
 ## The C heap
 
-The application allocates from the LVGL pool only. `malloc` is linked, because library code refers to it,
-but nothing calls it. The application's `_sbrk` (`src/application/heap_guard.cpp`) ends the run with the
-`HEAP` record if something does. `scripts/test_no_heap.py` checks in CI that no other `_sbrk` is linked.
+The application allocates from the LVGL pool only, and Recovery does not allocate. `malloc` is linked in both
+images, because library code refers to it, but nothing calls it. Their `_sbrk` (`src/platform/heap_guard.cpp`)
+ends the run with the `HEAP` record if something does. `scripts/test_no_heap.py` checks in CI that no other
+`_sbrk` is linked in either image.
 
 ## What the instrument shows
 

@@ -24,7 +24,9 @@ SECTIONS {
     .data : { . = ALIGN(4); _sdata = .; *(.data*) . = ALIGN(4); _edata = .; } > RAM AT> BOOT
     _sidata = LOADADDR(.data);
     .bss (NOLOAD) : { . = ALIGN(1024); _sbss = .; *(.bss*) *(COMMON) . = ALIGN(8); _ebss = .; } > RAM
-    . = ALIGN(8); _end = .; PROVIDE(end = .);
+    /* No `end`: Recovery has no C heap (fork #61). A library _sbrk that started from `end` grew a heap from
+       here into the stack with no limit. Without the symbol such an _sbrk does not link; Recovery's own ends
+       the run with a record (src/platform/heap_guard.cpp). */
     /DISCARD/ : { *(.comment) *(.note*) }
     ASSERT(_ebss + 98304 < _estack, "Recovery RAM leaves less than 96 KiB stack")
     ASSERT(LOADADDR(.data) + SIZEOF(.data) <= ORIGIN(BOOT) + LENGTH(BOOT), "Recovery exceeds fixed 128 KiB reservation")

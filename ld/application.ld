@@ -53,7 +53,7 @@ SECTIONS {
     .settings_workspace (NOLOAD) : { . = ALIGN(32); KEEP(*(.settings_workspace)) . = ALIGN(32); } > SRAM4
     /* No `end`: the application has no C heap (fork #46). SRAM4 is full here, so a library _sbrk that started
        from `end` gave malloc memory past the RAM. Without the symbol such an _sbrk does not link; the
-       application's own ends the run with a record (src/application/heap_guard.cpp). */
+       application's own ends the run with a record (src/platform/heap_guard.cpp). */
     /* ITCM (CPU and MDMA only, no DMA1/2 or DMA2D): the protocol decoder's workspace (its job, lease and
        two result sets) and, in OPENOSC_USB_TRACE builds, the trace ring. Reset_Handler enables ITCM and
        zeroes both in 64-bit ECC words before any constructor runs (the job is built in place later). */

@@ -19,7 +19,7 @@ public:
     static constexpr uint32_t StartFailure = 0x57440001;
     // ResetRecord detail of the InitFailure that SYSTem:RESet:TEST WATChdog leaves ("TEST", fork #41).
     static constexpr uint32_t TestFailure = 0x54455354;
-    // ResetRecord detail of the InitFailure of a malloc in the application, which has no C heap ("HEAP", fork #46).
+    // ResetRecord detail of the InitFailure of a malloc in an image: neither has a C heap ("HEAP", fork #46, #61).
     static constexpr uint32_t HeapFailure = 0x48454150;
 
     // Takes IWDG1 over with our settings; if the update cannot be confirmed (SR), records why and
