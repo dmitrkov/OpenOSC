@@ -305,7 +305,9 @@ void ApplicationController::companionKeys(uint32_t keys, uint32_t now) {
         return;
     }
     const auto result = navigator_.keys(keys, menu);
-    if (result == Outcome::Changed && prefs_.utcOffsetQuarters != link.zone()) { // Time zone: kept with the settings.
+    // Time zone: kept with the settings. Its own row only: a change of another row never writes a zone.
+    if (result == Outcome::Changed && menu.page == Page::Main && menu.mainRow(navigator_.row()) == Menu::Zone &&
+        prefs_.utcOffsetQuarters != link.zone()) {
         prefs_.utcOffsetQuarters = link.zone();
         changed(now);
     }
