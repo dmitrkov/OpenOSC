@@ -108,6 +108,8 @@ private:
     void onKeys(const KeyEvents &events, uint32_t now);
     void settingsKeys(uint32_t keys, uint32_t now);
     void showSettings();
+    // Settings > Device > Memory (GitHub #458): its report on this frame only, never on showSettings's.
+    [[gnu::noinline]] void showMemory();
     void closeSettings();
     void settingsAction(ui::SettingsAction action, uint32_t now);
     void reloadPreferencesNotice(const PreferencesResult &applied, bool discarded, uint32_t now);

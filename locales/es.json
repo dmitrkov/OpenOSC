@@ -253,6 +253,7 @@
         },
         "settings_about": "Acerca de",
         "settings_storage": "Almacenamiento",
+        "settings_memory": "Memoria",
         "settings_performance": "Rendimiento",
         "settings_power": "Energía",
         "settings_restore_settings": {
@@ -404,6 +405,7 @@
         },
         "page_about": "ACERCA DE",
         "page_storage": "ALMACENAMIENTO",
+        "page_memory": "MEMORIA",
         "settings_language": "Idioma / Language",
         "settings_path": "Ajustes",
         "contrast_theme": "Tema",
@@ -517,6 +519,26 @@
         "storage_free_failed": "Espacio libre no disponible ({code})",
         "storage_full": "Almacenamiento lleno",
         "storage_free": "Libre: {size} KiB",
+        "memory_static": {
+            "full": "Estática, KiB",
+            "short": "KiB"
+        },
+        "memory_used": "Usada",
+        "memory_free": "Libre",
+        "memory_size": "Total",
+        "memory_gui_heap": {
+            "full": "Heap de GUI",
+            "short": "Heap"
+        },
+        "memory_heap_detail": {
+            "full": "Pico {peak}, mayor bloque libre {block}",
+            "short": "Pico {peak}, bloque máx. {block}",
+            "compact": "Pico {peak}, bloque {block}"
+        },
+        "memory_note": {
+            "full": "Lo libre de {stack} es para la pila; el heap de GUI está en {heap}",
+            "short": "{stack} libre: pila; heap en {heap}"
+        },
         "gain_probe_ratio": "{numerator}:{denominator} (entrada CH{channel})",
         "gain_no_factory_scale": {
             "full": "Sin escala de fábrica",

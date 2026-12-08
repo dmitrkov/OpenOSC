@@ -52,7 +52,7 @@ void ApplicationController::settingsKeys(uint32_t keys, uint32_t now) {
         navigator_.reset(settingsMenu_.selected());
         return true;
     };
-    if (settingsMenu_.information()) { // About and Storage also return on MENU.
+    if (settingsMenu_.information()) { // About, Storage and Memory also return on MENU.
         if (((keys & Keypad::Menu) || navigator_.backPressed(keys)) && back()) showSettings();
         return;
     }
