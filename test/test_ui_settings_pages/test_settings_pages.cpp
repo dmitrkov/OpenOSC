@@ -283,10 +283,55 @@ void test_companion_upload_round_trip() {
     TEST_ASSERT_FALSE(decoded.companionUpload());
 }
 
-// A file as long as upstream 0.23.19 may write is read: bve#443 raised the limit from 4624 to 4704 bytes for
-// the room its companion object takes. A longer one is refused, as before.
+// utc_offset_minutes (bve#455, fork #60): Settings > Wireless Module > Time zone as upstream keeps it, the
+// offset in minutes. Written only away from UTC, so default settings and older files stay as they were.
+// Absent, not a whole number or not a civil time zone's offset (a hand-edited file): UTC, and never a
+// reason to refuse the file.
+void test_time_zone_round_trip() {
+    Preferences values, decoded;
+    static char json[PreferencesJson::MaxBytes + 1];
+    size_t bytes = PreferencesJson::encode(values, json, sizeof json);
+    TEST_ASSERT_GREATER_THAN_UINT(0, bytes);
+    TEST_ASSERT_NULL(std::strstr(json, "\"utc_offset_minutes\""));
+    struct Zone { int8_t quarters; long minutes; };
+    for (const Zone zone : {Zone{8, 120}, Zone{-14, -210}, Zone{23, 345}, Zone{-48, -720}, Zone{56, 840}}) {
+        values.utcOffsetQuarters = zone.quarters;
+        TEST_ASSERT_TRUE(values.valid());
+        bytes = PreferencesJson::encode(values, json, sizeof json);
+        TEST_ASSERT_GREATER_THAN_UINT(0, bytes);
+        const char *key = std::strstr(json, "\"utc_offset_minutes\"");
+        TEST_ASSERT_NOT_NULL(key);
+        TEST_ASSERT_EQUAL_INT(zone.minutes, std::strtol(std::strchr(key, ':') + 1, nullptr, 10)); // Minutes, as upstream writes it.
+        decoded = Preferences();
+        TEST_ASSERT_TRUE(PreferencesJson::parse(json, bytes, decoded));
+        TEST_ASSERT_EQUAL_INT8(zone.quarters, decoded.utcOffsetQuarters);
+    }
+    values.utcOffsetQuarters = 1; // +00:15: a multiple of the step, but no zone has it.
+    TEST_ASSERT_FALSE(values.valid());
+
+    const char utc[] = R"({"schema":1,"display":{"brightness":41}})";
+    TEST_ASSERT_TRUE(PreferencesJson::parse(utc, sizeof utc - 1, decoded));
+    TEST_ASSERT_EQUAL_INT8(0, decoded.utcOffsetQuarters);
+    for (const char *odd : {R"({"schema":1,"display":{"brightness":42},"utc_offset_minutes":61})",
+                            R"({"schema":1,"display":{"brightness":42},"utc_offset_minutes":15})",
+                            R"({"schema":1,"display":{"brightness":42},"utc_offset_minutes":-900})",
+                            R"({"schema":1,"display":{"brightness":42},"utc_offset_minutes":900})",
+                            R"({"schema":1,"display":{"brightness":42},"utc_offset_minutes":99999999999})",
+                            R"({"schema":1,"display":{"brightness":42},"utc_offset_minutes":7.5})",
+                            R"({"schema":1,"display":{"brightness":42},"utc_offset_minutes":"120"})",
+                            R"({"schema":1,"display":{"brightness":42},"utc_offset_minutes":{"minutes":120}})"}) {
+        decoded = Preferences();
+        TEST_ASSERT_TRUE_MESSAGE(PreferencesJson::parse(odd, std::strlen(odd), decoded), odd);
+        TEST_ASSERT_EQUAL_INT8_MESSAGE(0, decoded.utcOffsetQuarters, odd);
+        TEST_ASSERT_EQUAL_UINT(42, decoded.brightness);
+        TEST_ASSERT_TRUE(decoded.valid());
+    }
+}
+
+// A file as long as upstream may write is read: bve#443 raised the limit from 4624 to 4704 bytes for the room
+// its companion object takes, and bve#455 to 4800 with the time zone. A longer one is refused, as before.
 void test_a_settings_file_of_upstream_s_size_is_read() {
-    constexpr size_t Upstream = 4704;
+    constexpr size_t Upstream = 4800;
     static char json[Upstream + 1];
     const char head[] = R"({"schema":1,"display":{"brightness":41},"companion":{"power":true})";
     std::memset(json, ' ', sizeof json);
@@ -675,6 +720,7 @@ int main() {
     RUN_TEST(test_dmm_function_memory_setting_round_trip);
     RUN_TEST(test_companion_power_round_trip);
     RUN_TEST(test_companion_upload_round_trip);
+    RUN_TEST(test_time_zone_round_trip);
     RUN_TEST(test_a_settings_file_of_upstream_s_size_is_read);
     RUN_TEST(test_adjustment_popups_setting_round_trip);
     RUN_TEST(test_scope_keep_zoom_setting_round_trip);

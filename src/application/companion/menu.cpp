@@ -50,8 +50,8 @@ class CompanionRows final : public ui::PropertyList {
 public:
     // Password is the on-screen keyboard and Phone the QR page (fork): neither is a list of rows.
     enum class Page { Main, Scan, Password, Phone };
-    enum Row { Power, Phone, WirelessSwd, Wifi, TxPower, WifiSignal, Networks, Tcp, Ble, BleSignal, Idle, AwakeCharging, Upload, Sync, Utc,
-               Network, Address, ApPassword, Pin, Development, MainCount };
+    enum Row { Power, Phone, WirelessSwd, Wifi, TxPower, WifiSignal, Networks, Tcp, Ble, BleSignal, Idle, AwakeCharging, Upload, Sync, Zone, Utc,
+               Local, Network, Address, ApPassword, Pin, Development, MainCount };
 
     const char *title() const override {
         return page == Page::Main ? tr(TextId::MsgWirelessModule) : tr(TextId::MsgWiFiNetworks);
@@ -75,10 +75,10 @@ public:
         if (page == Page::Scan) return PropertyKind::Action;
         const auto item = mainRow(row);
         if (item == Power) return PropertyKind::Action;
-        if (link().state() != Link::State::On && item != Utc) return PropertyKind::Info;
+        if (link().state() != Link::State::On && item != Utc && item != Zone && item != Local) return PropertyKind::Info;
         if (item == Phone) return PropertyKind::Action;
         switch (item) {
-        case Wifi: case Idle: return PropertyKind::Choice;
+        case Wifi: case Idle: case Zone: return PropertyKind::Choice;
         case TxPower: return link().status().wifiPower ? PropertyKind::Choice : PropertyKind::Info;
         case Development: return link().status().developmentAvailable ? PropertyKind::Toggle : PropertyKind::Info;
         case Tcp: case Ble: return PropertyKind::Toggle;
@@ -91,8 +91,8 @@ public:
         using T = TextId;
         static constexpr T names[] = {T::CompanionPower, T::ForkConnectPhone, T::CompanionWirelessSwd, T::CompanionWifiMode, T::CompanionTxPower,
             T::CompanionWifiSignal, T::CompanionFindNetworks, T::CompanionWifiScpi, T::CompanionBluetooth,
-            T::CompanionBleSignal, T::CompanionSleepIdle, T::CompanionAwakeCharging, T::CompanionUpload, T::CompanionSyncTime,
-            T::CompanionUtc, T::CompanionNetwork, T::CompanionAddress, T::CompanionApPassword, T::CompanionBlePin, T::CompanionDevelopment};
+            T::CompanionBleSignal, T::CompanionSleepIdle, T::CompanionAwakeCharging, T::CompanionUpload, T::CompanionSyncTime, T::CompanionTimeZone,
+            T::CompanionUtc, T::CompanionLocalTime, T::CompanionNetwork, T::CompanionAddress, T::CompanionApPassword, T::CompanionBlePin, T::CompanionDevelopment};
         if (page == Page::Main) {
             if (row >= count()) return T::Count;
             const auto item = mainRow(row);
@@ -119,10 +119,12 @@ public:
             static constexpr TextId states[] = {TextId::Off, TextId::CompanionStarting, TextId::On, TextId::CompanionStopping,
                                                 TextId::CompanionNoReply, TextId::CompanionSwd};
             i18n::copy(out, size, link().waitingForCapture() ? TextId::CompanionWaitingCapture : states[unsigned(link().state()) % 6]);
-        } else if (item == Utc) {
-            const uint32_t utc = link().time(now);
-            if (utc) std::snprintf(out, size, "%02lu:%02lu:%02lu", (unsigned long)(utc / 3600 % 24),
-                                  (unsigned long)(utc / 60 % 60), (unsigned long)(utc % 60));
+        } else if (item == Zone) {
+            companion::TimeZone::format(link().zone(), out, size);
+        } else if (item == Utc || item == Local) {
+            const uint32_t seconds = item == Utc ? link().time(now) : link().localTime(now);
+            if (seconds) std::snprintf(out, size, "%02lu:%02lu:%02lu", (unsigned long)(seconds / 3600 % 24),
+                                      (unsigned long)(seconds / 60 % 60), (unsigned long)(seconds % 60));
             else i18n::copy(out, size, TextId::CompanionUnsynced);
         } else if (item == WifiSignal || item == BleSignal) {
             const auto signals = link().signals();
@@ -158,8 +160,10 @@ public:
         }
     }
     unsigned options(unsigned row) const override {
-        if (page != Page::Main || link().state() != Link::State::On) return 0;
+        if (page != Page::Main) return 0;
         const auto item = mainRow(row);
+        if (item == Zone) return companion::TimeZone::Count; // A setting of the instrument: also with the module off.
+        if (link().state() != Link::State::On) return 0;
         if (item == TxPower) return link().status().wifiPower ? companion::WifiPowerCount : 0;
         if (item == Development) return link().status().developmentAvailable ? 2 : 0;
         return item == Wifi ? std::size(WifiModes) : item == Idle ? std::size(companion::IdleMinutes)
@@ -168,6 +172,7 @@ public:
     unsigned option(unsigned row) const override {
         const auto &status = link().status();
         const auto item = mainRow(row);
+        if (item == Zone) { const unsigned zone = companion::TimeZone::index(link().zone()); return zone < companion::TimeZone::Count ? zone : companion::TimeZone::Utc; }
         if (item == Wifi) return unsigned(std::find(std::begin(WifiModes), std::end(WifiModes), status.mode) - std::begin(WifiModes));
         if (item == TxPower) return companion::wifiPowerIndex(status.wifiPower);
         if (item == Ble) return bool(status.flags & Flag::Ble);
@@ -179,7 +184,10 @@ public:
     }
     void optionName(unsigned row, unsigned index, char *out, size_t size) const override {
         const auto item = mainRow(row);
-        if (item == Wifi) {
+        if (item == Zone) {
+            if (index < companion::TimeZone::Count) companion::TimeZone::format(companion::TimeZone::Offsets[index], out, size);
+            else if (size) out[0] = '\0';
+        } else if (item == Wifi) {
             i18n::copy(out, size, index < std::size(WifiModes) ? ui::wifiModeName(WifiModes[index]) : TextId::Count);
         } else if (item == TxPower && index < companion::WifiPowerCount) {
             std::snprintf(out, size, "%s dBm", companion::WifiPowerLevels[index].dbm);
@@ -191,6 +199,7 @@ public:
     bool choose(unsigned row, unsigned index) override {
         if (index >= options(row)) return false;
         switch (mainRow(row)) {
+        case Zone: link().zone(companion::TimeZone::Offsets[index]); return true; // Saved by companionKeys().
         case Wifi: return link().set(Command::Mode, uint8_t(WifiModes[index]));
         case Idle: return setIdle(companion::idleWith(idle(), companion::IdleMinutes[index], UINT8_MAX));
         case AwakeCharging: return setIdle(companion::idleWith(idle(), UINT8_MAX, index));
@@ -296,6 +305,10 @@ void ApplicationController::companionKeys(uint32_t keys, uint32_t now) {
         return;
     }
     const auto result = navigator_.keys(keys, menu);
+    if (result == Outcome::Changed && prefs_.utcOffsetQuarters != link.zone()) { // Time zone: kept with the settings.
+        prefs_.utcOffsetQuarters = link.zone();
+        changed(now);
+    }
     if (result == Outcome::Back) {
         menu.clearPassword();
         if (menu.page == Page::Main) {

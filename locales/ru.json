@@ -1238,7 +1238,9 @@
             "full": "Синхронизировать время",
             "short": "Синхр. времени"
         },
+        "companion_time_zone": "Часовой пояс",
         "companion_utc": "UTC",
+        "companion_local_time": "Местное время",
         "companion_network": "Сеть",
         "companion_address": "Адрес IPv4",
         "companion_ap_password": {
