@@ -32,7 +32,8 @@ public:
     static void heartbeat();          // A pass of the main loop.
     static void progress();           // A step of a long operation inside one pass.
     static void expect(uint32_t ms);  // An operation of up to `ms` (bounded) in this pass.
-    // A failure the image cannot continue from: recorded, never fed again, reset by the watchdog.
+    // A failure the image cannot continue from: recorded (not over the other image's record), never fed
+    // again, reset by the watchdog, which it starts if the image has not yet.
     [[noreturn]] static void fatal(uint32_t error);
     // The application stack reached its guard (StackGuard): recorded as StackOverflow (detail: the
     // guard words that survived), never fed again, reset by the watchdog like fatal().
