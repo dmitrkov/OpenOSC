@@ -52,6 +52,7 @@ jobs:
           pio test -e native_storage
           pio test -e native_nor
           pio test -e native_stack
+          pio test -e native_usb
 
       - name: Check the main screens in every language
         run: python scripts/test_ui_screens.py
