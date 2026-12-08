@@ -71,8 +71,8 @@ at each stage of a pass. When a reset comes with no record, the stage tells wher
 
 At its start an image copies the record and the reset flags of `RCC_RSR` into `boot_diagnostics`. The
 application then clears both, so the next start shows a new cause. Recovery clears neither the flags nor a
-record of the application. It removes only its own records: a fault, interrupt or `HEAP` record, when it
-shows its menu because of it, and a stall record, when its run ends on request.
+record of the application. It removes only its own records: a fault or interrupt record, when it shows its
+menu because of it, and a stall record, when its run ends on request.
 
 On a ZT703S the record and the flags stay correct through the reset and the factory boot. `SYSTem:RESet:TEST`
 showed this. After a reset the flags always include the software reset next to the cause: the chain from
@@ -111,9 +111,15 @@ of the application for the next start of the application. When Recovery ends thi
 record, it writes no record of its own, and the watchdog resets it as in the other cases.
 
 A fault, an interrupt with no handler or a `malloc` in Recovery makes Recovery show its menu at the next
-start. It does not start the application automatically into the same failure. Recovery knows of a `malloc`
-from its own record only: when it wrote none, because it holds a record of the application, it starts as
-usual. Hold F2 at power-on to get the menu then.
+start. It does not start the application automatically into the same failure.
+
+Recovery shows no cause on its screen. It removes a fault or interrupt record of its own, so the menu comes
+up once and the cause is not shown anywhere. It keeps its `HEAP` record: the menu comes up at each start
+until START APPLICATION is chosen there. The application then shows `IWDG init 48454150` and removes the
+record. A power-off loses the record, as it loses each record.
+
+Recovery knows of a `malloc` from its own record only: when it wrote none, because it holds a record of the
+application, it starts as usual. Hold F2 at power-on to get the menu then.
 
 ## The stack guard
 
