@@ -979,11 +979,14 @@ static int8_t SCSI_Write12(USBD_HandleTypeDef *pdev, uint8_t lun, uint8_t *param
       return -1;
     }
 
+    /* OpenOSC: the two checks below leave the state as SCSI_Write10 does. NO_DATA here sent
+       the CSW at once, with the host's data still to come: that data was read as the next
+       CBW (BOT 1.0, section 6.7.3: the device ends the transfer by a Bulk-Out halt). */
+
     /* Check whether Media is ready */
     if (((USBD_StorageTypeDef *)pdev->pUserData[pdev->classId])->IsReady(lun) != 0)
     {
       SCSI_SenseCode(pdev, lun, NOT_READY, MEDIUM_NOT_PRESENT);
-      hmsc->bot_state = USBD_BOT_NO_DATA;
       return -1;
     }
 
@@ -991,7 +994,6 @@ static int8_t SCSI_Write12(USBD_HandleTypeDef *pdev, uint8_t lun, uint8_t *param
     if (((USBD_StorageTypeDef *)pdev->pUserData[pdev->classId])->IsWriteProtected(lun) != 0)
     {
       SCSI_SenseCode(pdev, lun, NOT_READY, WRITE_PROTECTED);
-      hmsc->bot_state = USBD_BOT_NO_DATA;
       return -1;
     }
 

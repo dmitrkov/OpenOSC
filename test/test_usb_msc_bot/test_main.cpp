@@ -23,9 +23,11 @@ struct Bus {
     uint32_t received;
     USBD_MSC_BOT_CSWTypeDef status;
 } bus;
-bool storageFails;
+bool storageFails, mediumGone, writeProtected;
 
-int8_t ok(uint8_t) { return 0; } // Initialized, ready, not write-protected.
+int8_t ok(uint8_t) { return 0; } // Initialized.
+int8_t ready(uint8_t) { return mediumGone ? -1 : 0; }
+int8_t protection(uint8_t) { return writeProtected ? -1 : 0; }
 int8_t capacity(uint8_t, uint32_t *count, uint16_t *size) {
     *count = Sectors;
     *size = uint16_t(Sector);
@@ -38,7 +40,7 @@ int8_t write(uint8_t, uint8_t *, uint32_t, uint16_t count) {
     return 0;
 }
 int8_t maxLun() { return 0; }
-USBD_StorageTypeDef storage = {ok, capacity, ok, ok, read, write, maxLun, nullptr};
+USBD_StorageTypeDef storage = {ok, capacity, ready, protection, read, write, maxLun, nullptr};
 
 // A valid command wrapper in msc.cbw: `command` in a block of `commandLength` bytes, with `length` bytes of
 // data to follow, to the host if `dataIn` (the direction bit).
@@ -56,14 +58,16 @@ void arrive() {
     bus.received = USBD_BOT_CBW_LENGTH;
     MSC_BOT_DataOut(&device, Out);
 }
-// The host's WRITE(10) or READ(10) of `sectors` sectors from sector `first` arrives in its command wrapper.
+// The host's WRITE(10), WRITE(12) or READ(10) of `sectors` sectors from sector `first` arrives in its command
+// wrapper. The 12-byte command has its sector count four bytes long, in bytes 6 to 9.
 void begin(uint8_t command, uint32_t sectors, uint32_t first) {
-    wrap(command, 10, sectors * Sector, command == SCSI_READ10);
+    const bool twelve = command == SCSI_WRITE12;
+    wrap(command, twelve ? 12 : 10, sectors * Sector, command == SCSI_READ10);
     msc.cbw.CB[2] = uint8_t(first >> 24);
     msc.cbw.CB[3] = uint8_t(first >> 16);
     msc.cbw.CB[4] = uint8_t(first >> 8);
     msc.cbw.CB[5] = uint8_t(first);
-    msc.cbw.CB[8] = uint8_t(sectors);
+    msc.cbw.CB[twelve ? 9 : 8] = uint8_t(sectors);
     arrive();
 }
 void beginWrite(uint32_t sectors, uint32_t first = 0) { begin(SCSI_WRITE10, sectors, first); }
@@ -106,13 +110,13 @@ void resetRecovery() {
     clearHalt(In);
     clearHalt(Out);
 }
-// A WRITE the device rejects at the command, one sector past the volume's end (6.7.3, case 9: the host
-// expects to send data, the device takes none). The device ends the transfer by halting Bulk-Out; the host
-// clears it and asks for the status, finds Bulk-In halted, clears that and reads the status: failed, with
-// the whole length as the residue.
-void assertRejectedWriteIsAnswered() {
+// A WRITE the device rejects at the command: one sector past the volume's end, or any sector when the test
+// took the medium away or protected it (6.7.3, case 9: the host expects to send data, the device takes
+// none). The device ends the transfer by halting Bulk-Out; the host clears it and asks for the status,
+// finds Bulk-In halted, clears that and reads the status: failed, with the whole length as the residue.
+void assertRejectedWriteIsAnswered(uint8_t command = SCSI_WRITE10, uint32_t first = Sectors) {
     const Bus before = bus;
-    beginWrite(1, Sectors);
+    begin(command, 1, first);
     TEST_ASSERT_EQUAL_UINT(before.outStalls + 1, bus.outStalls);
     TEST_ASSERT_EQUAL_UINT(before.inStalls + 1, bus.inStalls);
     clearHalt(Out);
@@ -188,7 +192,7 @@ void setUp() {
     std::memset(&device, 0, sizeof device);
     std::memset(&msc, 0, sizeof msc);
     bus = {};
-    storageFails = false;
+    storageFails = mediumGone = writeProtected = false;
     device.pClassDataCmsit[0] = &msc;
     device.pUserData[0] = &storage;
     msc.scsi_blk_nbr = Sectors;
@@ -290,6 +294,20 @@ void test_a_short_chunk_is_answered_at_once() {
 void test_a_rejected_write_is_answered_failed() {
     assertRejectedWriteIsAnswered();
 }
+// The 12-byte WRITE is rejected as the 10-byte one is: the host has its data to send either way.
+void test_a_rejected_twelve_byte_write_is_answered_failed() {
+    assertRejectedWriteIsAnswered(SCSI_WRITE12);
+}
+void test_a_write_without_the_medium_is_answered_failed() {
+    mediumGone = true;
+    assertRejectedWriteIsAnswered(SCSI_WRITE10, 0);
+    assertRejectedWriteIsAnswered(SCSI_WRITE12, 0);
+}
+void test_a_write_to_a_protected_medium_is_answered_failed() {
+    writeProtected = true;
+    assertRejectedWriteIsAnswered(SCSI_WRITE10, 0);
+    assertRejectedWriteIsAnswered(SCSI_WRITE12, 0);
+}
 // A reset ends with the next valid command: the device answers a rejected one as before the reset (fork #65).
 void test_a_rejected_write_after_a_reset_is_answered_failed() {
     resetRecovery();
@@ -366,6 +384,9 @@ int main() {
     RUN_TEST(test_a_short_chunk_is_answered_at_once);
     RUN_TEST(test_a_stored_chunk_neither_halts_nor_answers);
     RUN_TEST(test_a_rejected_write_is_answered_failed);
+    RUN_TEST(test_a_rejected_twelve_byte_write_is_answered_failed);
+    RUN_TEST(test_a_write_without_the_medium_is_answered_failed);
+    RUN_TEST(test_a_write_to_a_protected_medium_is_answered_failed);
     RUN_TEST(test_a_rejected_write_after_a_reset_is_answered_failed);
     RUN_TEST(test_a_rejected_write_after_a_reset_and_a_served_one_is_answered_failed);
     RUN_TEST(test_a_rejected_read_is_answered_failed);
