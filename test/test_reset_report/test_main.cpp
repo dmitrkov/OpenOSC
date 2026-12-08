@@ -195,6 +195,22 @@ void test_only_another_images_valid_record_is_kept_from_a_stall() {
     const ResetRecord none = {};
     TEST_ASSERT_FALSE(ResetRecord::another(none, ResetRecord::Source::Recovery));
 }
+// A stall is the weakest record: it may still be taken back, so it replaces nothing that is to be reported.
+// Recovery keeps the application's failure and, of its own, a failed start and a malloc (fork #61) for the
+// application's next start; a slow step in its menu must not replace any of them. A stall of its own is
+// replaced by the newer one.
+void test_a_stall_replaces_only_a_stall_of_its_own_image() {
+    const auto recovery = ResetRecord::Source::Recovery, application = ResetRecord::Source::Application;
+    const ResetRecord malloc = heapEnd(recovery), start = left(recovery, ResetRecord::Cause::InitFailure),
+                      fault = left(application, ResetRecord::Cause::Fault), others = left(application, ResetRecord::Cause::Stall),
+                      own = left(recovery, ResetRecord::Cause::Stall), none = {};
+    TEST_ASSERT_TRUE(ResetRecord::outlastsStall(malloc, recovery));
+    TEST_ASSERT_TRUE(ResetRecord::outlastsStall(start, recovery));
+    TEST_ASSERT_TRUE(ResetRecord::outlastsStall(fault, recovery));
+    TEST_ASSERT_TRUE(ResetRecord::outlastsStall(others, recovery));
+    TEST_ASSERT_FALSE(ResetRecord::outlastsStall(own, recovery));
+    TEST_ASSERT_FALSE(ResetRecord::outlastsStall(none, recovery));
+}
 // Recovery started the application in the pass that recorded a stall (a slow NOR step before its START): no
 // reset followed, and a Recovery in flash from before the stall was taken back there still leaves the record.
 void test_a_recovery_stall_without_a_watchdog_reset_is_expected() {
@@ -261,6 +277,7 @@ int main() {
     RUN_TEST(test_a_requested_end_forgets_a_stall_of_its_own_image);
     RUN_TEST(test_a_requested_end_keeps_the_other_images_record_and_a_failure);
     RUN_TEST(test_only_another_images_valid_record_is_kept_from_a_stall);
+    RUN_TEST(test_a_stall_replaces_only_a_stall_of_its_own_image);
     RUN_TEST(test_a_recovery_stall_without_a_watchdog_reset_is_expected);
     RUN_TEST(test_no_record_stays_no_record);
     RUN_TEST(test_recovery_takes_its_own_fault_once);

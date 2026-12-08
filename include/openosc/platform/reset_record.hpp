@@ -57,6 +57,13 @@ struct ResetRecord {
     }
     // The other image's valid record: a Stall of `source`'s is not written over it (fork #41).
     static bool another(const volatile ResetRecord &r, Source source) { return valid(r) && r.source != uint32_t(source); }
+    // A valid record that a Stall of `source`'s is not written over: a stall may still be taken back, so it
+    // replaces only an older stall of its own image. The other image's record stays (fork #41), and so does a
+    // failure of `source`'s own that is still to be reported: Recovery keeps its malloc and its failed start
+    // for the application's next start (fork #61).
+    static bool outlastsStall(const volatile ResetRecord &r, Source source) {
+        return valid(r) && (r.source != uint32_t(source) || r.cause != uint32_t(Cause::Stall));
+    }
 #if defined(__arm__) || defined(__thumb__)
     static volatile ResetRecord &retained() { return *reinterpret_cast<volatile ResetRecord *>(Address); }
 #else

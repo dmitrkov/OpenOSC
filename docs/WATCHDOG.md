@@ -104,11 +104,15 @@ in DTCM, so a damaged stack pointer gives a record with `pc` 0 and not a second 
 
 A stall record that is no longer true is removed. This happens when the main loop makes a new pass after
 all, and when the run ends on request (power off, restart, a start of the other image). A stall never
-replaces a record of the other image.
+replaces a record of the other image. It does not replace a record of its own image either, unless that
+record is an older stall: Recovery keeps its `HEAP` record and the record of its failed start while its menu
+waits.
 
 A failed start or a `malloc` does not replace a record of the other image either. Recovery keeps the record
 of the application for the next start of the application. When Recovery ends this way while it holds that
-record, it writes no record of its own, and the watchdog resets it as in the other cases.
+record, it writes no record of its own, and the watchdog resets it as in the other cases. The same holds
+for the application in the short time before it has read the record at its start: a failed start or a
+`malloc` there leaves the record of Recovery in place.
 
 A fault, an interrupt with no handler or a `malloc` in Recovery makes Recovery show its menu at the next
 start. It does not start the application automatically into the same failure.

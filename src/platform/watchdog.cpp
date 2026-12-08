@@ -45,9 +45,10 @@ void record(ResetRecord::Cause cause, uint32_t pc, uint32_t detail, uint32_t lr 
 // Feeding stopped: recorded once. Its own frame: service() lies under every wait of the deepest paths.
 [[gnu::noinline]] void stalled(uint32_t now, uintptr_t caller) {
     status_ |= Watchdog::Stalled; boot_diagnostics.watchdog = status_;
-    // Not over the other image's record: Recovery keeps the application's failure for the application's next
-    // start, and a wait of Recovery's that goes on would otherwise replace it and then take it back (fork #41).
-    if (ResetRecord::another(ResetRecord::retained(), ThisImage)) return;
+    // Not over a record that is to be reported: Recovery keeps the application's failure, and its own malloc or
+    // failed start, for the application's next start, and a wait of Recovery's that goes on would otherwise
+    // replace it and then take it back (fork #41, #61).
+    if (ResetRecord::outlastsStall(ResetRecord::retained(), ThisImage)) return;
     // The tick has noted this stall first as a rule (it is what moves `now`): the wait's caller is the record,
     // the code the tick interrupted joins it as lr. Interrupts off: the tick writes the same record.
     __disable_irq();
@@ -128,7 +129,7 @@ void Watchdog::tick(uint32_t now, const uint32_t *frame) {
     if ((status_ & (Configured | Halted)) != Configured || !tickWatch_.due(policy_, now)) return;
     const bool readable = ExceptionFrame::readable(reinterpret_cast<uintptr_t>(frame));
     tickPc_ = readable ? frame[6] : 0;
-    if (ResetRecord::another(ResetRecord::retained(), ThisImage)) return;
+    if (ResetRecord::outlastsStall(ResetRecord::retained(), ThisImage)) return;
     record(ResetRecord::Cause::Stall, tickPc_, policy_.sinceProgress(now), readable ? frame[5] : 0);
 }
 [[noreturn]] void Watchdog::assertion(uintptr_t caller, uint32_t (*detail)()) {
