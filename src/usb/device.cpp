@@ -1,4 +1,5 @@
 #include "openosc/usb/usb_device.hpp"
+#include "openosc/usb/disk_detach.hpp"
 #include "openosc/platform/board.hpp"
 #include "usbd_msc_scsi.h"
 #include "usbd_msc_bot.h"
@@ -37,12 +38,12 @@ bool UsbMassStorage::stop() {
         // the final idle check and disconnect indivisible to new USB traffic.
         HAL_NVIC_DisableIRQ(OTG_HS_IRQn);
         const uint32_t now = Board::milliseconds();
-        auto* msc = static_cast<USBD_MSC_BOT_HandleTypeDef*>(usbDevice.pClassDataCmsit[0]);
-        const bool idle = !msc || msc->bot_state == USBD_BOT_IDLE;
-        if ((idle && now - usbLastActivity >= 20)
-            || (now - start >= 1000 && usbDevice.dev_state != USBD_STATE_CONFIGURED)) break;
+        const auto* msc = static_cast<const USBD_MSC_BOT_HandleTypeDef*>(usbDevice.pClassDataCmsit[0]);
+        const auto verdict = usb::DiskDetach::verdict(msc, usbDevice.dev_state == USBD_STATE_CONFIGURED,
+                                                      now - usbLastActivity, now - start);
+        if (verdict == usb::DiskDetach::Verdict::Detach) break;
         HAL_NVIC_EnableIRQ(OTG_HS_IRQn);
-        if (now - start >= 1000) return false;
+        if (verdict == usb::DiskDetach::Verdict::Refuse) return false;
         Board::service();
     }
     if (USBD_DeInit(&usbDevice) != USBD_OK) {
