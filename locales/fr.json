@@ -167,6 +167,7 @@
         "settings_clear_waveforms": "Effacer formes d'onde",
         "settings_about": "À propos",
         "settings_storage": "Stockage",
+        "settings_memory": "Mémoire",
         "settings_performance": "Performances",
         "settings_power": "Alimentation",
         "settings_restore_settings": "Restaurer réglages",
@@ -221,6 +222,7 @@
         "page_tooltips": "INFOBULLES",
         "page_about": "À PROPOS",
         "page_storage": "STOCKAGE",
+        "page_memory": "MÉMOIRE",
         "settings_language": "Langue / Language",
         "settings_path": {
             "full": "Réglages",
@@ -307,6 +309,26 @@
         "storage_free_failed": "Lecture espace libre impossible ({code})",
         "storage_full": "Stockage plein",
         "storage_free": "Libre : {size} KiB",
+        "memory_static": {
+            "full": "Statique, KiB",
+            "short": "KiB"
+        },
+        "memory_used": "Utilisée",
+        "memory_free": "Libre",
+        "memory_size": "Taille",
+        "memory_gui_heap": {
+            "full": "Tas GUI",
+            "short": "Tas"
+        },
+        "memory_heap_detail": {
+            "full": "Pic {peak}, plus grand bloc libre {block}",
+            "short": "Pic {peak}, bloc max {block}",
+            "compact": "Pic {peak}, bloc {block}"
+        },
+        "memory_note": {
+            "full": "Libre de {stack} : place de la pile ; le tas GUI est dans {heap}",
+            "short": "{stack} libre : pile ; tas dans {heap}"
+        },
         "gain_probe_ratio": {
             "full": "{numerator}:{denominator} (entrée CH{channel})"
         },

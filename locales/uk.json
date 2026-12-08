@@ -196,6 +196,7 @@
         "settings_clear_waveforms": "Видалити осцилограми",
         "settings_about": "Про прилад",
         "settings_storage": "Накопичувач",
+        "settings_memory": "Памʼять",
         "settings_performance": "Продуктивність",
         "settings_power": "Живлення",
         "settings_restore_settings": "Скинути налаштування",
@@ -304,6 +305,7 @@
         "page_tooltips": "ПІДКАЗКИ",
         "page_about": "ПРО ПРИЛАД",
         "page_storage": "НАКОПИЧУВАЧ",
+        "page_memory": "ПАМʼЯТЬ",
         "settings_language": "Мова / Language",
         "settings_path": "Налаштування",
         "contrast_theme": "Тема",
@@ -417,6 +419,26 @@
         "storage_free_failed": "Вільне місце невідоме ({code})",
         "storage_full": "Накопичувач заповнено",
         "storage_free": "Вільно: {size} KiB",
+        "memory_static": {
+            "full": "Статика, KiB",
+            "short": "KiB"
+        },
+        "memory_used": "Зайнято",
+        "memory_free": "Вільно",
+        "memory_size": "Усього",
+        "memory_gui_heap": {
+            "full": "Купа GUI",
+            "short": "Купа"
+        },
+        "memory_heap_detail": {
+            "full": "Пік {peak}, найбільший вільний блок {block}",
+            "short": "Пік {peak}, макс. блок {block}",
+            "compact": "Пік {peak}, блок {block}"
+        },
+        "memory_note": {
+            "full": "Вільне в {stack} займає стек; купа GUI входить до {heap}",
+            "short": "{stack}: вільне — стек; купа в {heap}"
+        },
         "gain_probe_ratio": "{numerator}:{denominator} (вхід CH{channel})",
         "gain_no_factory_scale": "Без заводського масштабу",
         "gain_none": "немає",

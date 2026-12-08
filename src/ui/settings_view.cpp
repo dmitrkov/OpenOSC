@@ -2,7 +2,6 @@
 #include "openosc/i18n/text.hpp"
 #include "openosc/ui/components/text_fit.hpp"
 #include <cstdio>
-#include <cstring>
 
 namespace openosc {
 namespace {
@@ -19,8 +18,8 @@ void fitUptime(lv_obj_t *label, uint32_t seconds) {
     i18n::format<TextId::Uptime>(compact, sizeof compact, i18n::Variant::Compact, time);
     ui::TextCandidates candidates;
     candidates.id = TextId::Uptime;
-    candidates.text[candidates.count] = full; candidates.variant[candidates.count++] = uint8_t(i18n::Variant::Full);
-    if (std::strcmp(full, compact)) { candidates.text[candidates.count] = compact; candidates.variant[candidates.count++] = uint8_t(i18n::Variant::Compact); }
+    candidates.add(full, i18n::Variant::Full);
+    candidates.add(compact, i18n::Variant::Compact);
     auto policy = ui::TextPolicy::faces(ui::Elements::font(12), ui::Elements::font(11));
     policy.critical = true;
     const auto choice = ui::TextFit::choose(candidates, policy, UptimeWidth, UptimeHeight);
@@ -93,6 +92,10 @@ void ApplicationView::settings(const ui::SettingsMenu &menu, const ui::SettingsP
 void ApplicationView::information(const ui::SettingsMenu &menu, const DeviceInfo &info, const volatile Diagnostics *run) {
     menuFrame(menu.titleId(), false, false, true);
     ui::SettingsView(menu_, menuPalette_).information(menu, info, run);
+}
+void ApplicationView::memory(const ui::SettingsMenu &menu, const MemoryReport &report) {
+    menuFrame(menu.titleId(), false, false, true);
+    ui::SettingsView(menu_, menuPalette_).memory(menu, report);
 }
 const ui::MenuPalette *ApplicationView::menuKeys() const {
     return menuContrast_ == MenuContrast::High && menu_ && !lv_obj_is_hidden(menu_) ? &menuPalette_ : nullptr;

@@ -187,6 +187,7 @@
         "settings_clear_waveforms": "Удалить осциллограммы",
         "settings_about": "О приборе",
         "settings_storage": "Накопитель",
+        "settings_memory": "Память",
         "settings_performance": "Производительность",
         "settings_power": "Питание",
         "settings_restore_settings": "Сбросить настройки",
@@ -286,6 +287,7 @@
         "page_tooltips": "ПОДСКАЗКИ",
         "page_about": "О ПРИБОРЕ",
         "page_storage": "НАКОПИТЕЛЬ",
+        "page_memory": "ПАМЯТЬ",
         "settings_language": "Язык / Language",
         "settings_path": "Настройки",
         "contrast_theme": "Тема",
@@ -387,6 +389,26 @@
         "storage_free_failed": "Место не определено ({code})",
         "storage_full": "Память заполнена",
         "storage_free": "Свободно: {size} KiB",
+        "memory_static": {
+            "full": "Статика, KiB",
+            "short": "KiB"
+        },
+        "memory_used": "Занято",
+        "memory_free": "Свободно",
+        "memory_size": "Всего",
+        "memory_gui_heap": {
+            "full": "Куча GUI",
+            "short": "Куча"
+        },
+        "memory_heap_detail": {
+            "full": "Пик {peak}, крупнейший свободный блок {block}",
+            "short": "Пик {peak}, макс. блок {block}",
+            "compact": "Пик {peak}, блок {block}"
+        },
+        "memory_note": {
+            "full": "Свободное в {stack} занимает стек; куча GUI входит в {heap}",
+            "short": "{stack}: свободное — стек; куча в {heap}"
+        },
         "gain_probe_ratio": "{numerator}:{denominator} (вход CH{channel})",
         "gain_no_factory_scale": "Нет заводского масштаба",
         "gain_none": "нет",

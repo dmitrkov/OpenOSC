@@ -23,6 +23,9 @@ struct TextCandidates {
     uint8_t variant[Capacity]{};
     unsigned count = 0;
     TextId id = TextId::Count; // For diagnostics; Count: a run-time text.
+    // The next shorter version (a formatted text keeps its own buffer). False, and nothing added, for one
+    // that repeats the version before it (a variant the language does not give) and beyond Capacity.
+    bool add(const char *value, i18n::Variant version);
     static TextCandidates of(TextId id);
     static TextCandidates of(const char *text);
     static TextCandidates of(TextRef text) { return text.localized() ? of(text.id) : of(text.raw); }

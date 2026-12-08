@@ -68,7 +68,23 @@ SECTIONS {
     .scpi_measure (NOLOAD) : { . = ALIGN(8); _sscpi_measure = .; KEEP(*(.scpi_measure)) . = ALIGN(8); _escpi_measure = .; } > ITCM
     /* The DMM session recorder (GitHub #144: its file, record and accumulators), zeroed at reset, built in place on first use. */
     .dmm_log (NOLOAD) : { . = ALIGN(8); _sdmm_log = .; KEEP(*(.dmm_log)) . = ALIGN(8); _edmm_log = .; } > ITCM
+    /* Settings > Device > Memory (GitHub #458, src/application/memory_layout.cpp): where the linked objects
+       of each RAM region end. Sections go to their region in script order, so these markers stay last. */
+    .dtcm_end (NOLOAD) : { __openosc_dtcm_end = .; } > RAM
+    .axi_end (NOLOAD) : { __openosc_axi_end = .; } > AXI
+    .ahb_end (NOLOAD) : { __openosc_ahb_end = .; } > AHB
+    .sram4_end (NOLOAD) : { __openosc_sram4_end = .; } > SRAM4
+    .itcm_end (NOLOAD) : { __openosc_itcm_end = .; } > ITCM
     /DISCARD/ : { *(.comment) *(.note*) }
+    /* The configured regions and the program's end in Flash: the load images of .data and .dma_data last. */
+    __openosc_dtcm_origin = ORIGIN(RAM); __openosc_dtcm_limit = ORIGIN(RAM) + LENGTH(RAM);
+    __openosc_axi_origin = ORIGIN(AXI); __openosc_axi_limit = ORIGIN(AXI) + LENGTH(AXI);
+    __openosc_ahb_origin = ORIGIN(AHB); __openosc_ahb_limit = ORIGIN(AHB) + LENGTH(AHB);
+    __openosc_sram4_origin = ORIGIN(SRAM4); __openosc_sram4_limit = ORIGIN(SRAM4) + LENGTH(SRAM4);
+    __openosc_itcm_origin = ORIGIN(ITCM); __openosc_itcm_limit = ORIGIN(ITCM) + LENGTH(ITCM);
+    __openosc_flash_origin = ORIGIN(FLASH);
+    __openosc_image_end = LOADADDR(.dma_data) + SIZEOF(.dma_data);
+    __openosc_gui_heap = ADDR(.lvgl_heap);
     /* main() and the main loop keep 42.7 KiB of the stack in their own frames; the rest is what a key, a
        command or a redraw may use, with interrupts on top. scripts/test_stack_budget.py measures it from
        the linked ZT703S image; this is the floor for the builds that do not run it (ZT706S: the same
@@ -86,5 +102,5 @@ SECTIONS {
            "ITCM: decoder, trace ring, Glow silhouette, Bode session, SCPI measure and DMM session recorder exceed usable RAM")
     ASSERT(SIZEOF(.capture_trial) == 16384, "The AutoSetup trial area must be AXI SRAM")
     ASSERT(SIZEOF(.capture_nodes) == 960, "MDMA history nodes must be AXI SRAM")
-    ASSERT(LOADADDR(.dma_data) + SIZEOF(.dma_data) <= __openosc_flash_end, "Application exceeds Flash reservation")
+    ASSERT(__openosc_image_end <= __openosc_flash_end, "Application exceeds Flash reservation")
 }

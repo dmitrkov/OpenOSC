@@ -192,6 +192,7 @@
         "settings_clear_waveforms": "Clear waveforms",
         "settings_about": "About",
         "settings_storage": "Storage",
+        "settings_memory": "Memory",
         "settings_performance": "Performance",
         "settings_power": "Power",
         "settings_restore_settings": "Restore settings",
@@ -246,6 +247,7 @@
         "page_tooltips": "TOOLTIPS",
         "page_about": "ABOUT",
         "page_storage": "STORAGE",
+        "page_memory": "MEMORY",
         "settings_language": "Language",
         "settings_path": {
             "full": "Settings",
@@ -364,6 +366,34 @@
         "storage_free_failed": "Cannot read free space ({code})",
         "storage_full": "Storage full",
         "storage_free": "Free: {size} KiB",
+        "memory_static": {
+            "full": "Static, KiB",
+            "short": "KiB"
+        },
+        "memory_used": "Used",
+        "memory_free": "Free",
+        "memory_size": "Size",
+        "memory_gui_heap": {
+            "full": "GUI heap",
+            "short": "Heap"
+        },
+        "memory_heap_detail": {
+            "full": "Peak {peak}, largest free block {block}",
+            "short": "Peak {peak}, largest block {block}",
+            "compact": "Peak {peak}, block {block}",
+            "args": [
+                "peak",
+                "block"
+            ]
+        },
+        "memory_note": {
+            "full": "{stack} free is stack room; the GUI heap is in {heap}",
+            "short": "{stack} free: stack; GUI heap in {heap}",
+            "args": [
+                "stack",
+                "heap"
+            ]
+        },
         "gain_probe_ratio": {
             "full": "{numerator}:{denominator} (input CH{channel})",
             "args": [

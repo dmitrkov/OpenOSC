@@ -137,6 +137,7 @@
     "settings_clear_waveforms": "Signalverläufe löschen",
     "settings_about": "Info",
     "settings_storage": "Speicher",
+    "settings_memory": "Speichernutzung",
     "settings_performance": "Leistung",
     "settings_power": "Stromversorgung",
     "settings_restore_settings": "Einstellungen wiederherstellen",
@@ -197,6 +198,7 @@
     "page_tooltips": "MELDUNGEN",
     "page_about": "INFO",
     "page_storage": "SPEICHER",
+    "page_memory": "SPEICHERNUTZUNG",
     "settings_language": "Sprache",
     "settings_path": "Einstellungen",
     "contrast_theme": "Design",
@@ -819,6 +821,26 @@
     "storage_free_failed": "Freier Speicherplatz kann nicht gelesen werden ({code})",
     "storage_full": "Speicher voll",
     "storage_free": "Frei: {size} KiB",
+    "memory_static": {
+        "full": "Statisch, KiB",
+        "short": "KiB"
+    },
+    "memory_used": "Belegt",
+    "memory_free": "Frei",
+    "memory_size": "Größe",
+    "memory_gui_heap": {
+        "full": "GUI-Heap",
+        "short": "Heap"
+    },
+    "memory_heap_detail": {
+        "full": "Spitze {peak}, größter freier Block {block}",
+        "short": "Spitze {peak}, größter Block {block}",
+        "compact": "Spitze {peak}, Block {block}"
+    },
+    "memory_note": {
+        "full": "{stack} frei ist Platz für den Stack; GUI-Heap liegt in {heap}",
+        "short": "{stack} frei: Stack; Heap in {heap}"
+    },
     "gain_probe_ratio": {
       "full": "{numerator}:{denominator} (Eingang CH{channel})"
     },

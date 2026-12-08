@@ -9,6 +9,7 @@
 #include "openosc/i18n/text.hpp"
 #include "openosc/platform/watchdog.hpp"
 #include "openosc/application/controller.hpp"
+#include "openosc/application/memory_layout.hpp"
 #include "openosc/platform/stack_guard.hpp"
 #include "openosc/storage/layout.hpp"
 #include "openosc/platform/board.hpp"
@@ -585,7 +586,14 @@ void ApplicationController::queuePlotSave(uint32_t now) {
     saves_.plotChanged();
     changed(now);
 }
+void ApplicationController::showMemory() { // Read on each draw: the GUI heap as the screen before it left it.
+    MemoryReport report;
+    MemoryLayout::read(report);
+    report.heapValid = GuiHeap::read(report.heap);
+    view_.memory(settingsMenu_, report);
+}
 void ApplicationController::showSettings() {
+    if (settingsMenu_.page() == ui::SettingsPage::Memory) return showMemory();
     if (settingsMenu_.information()) {
         settingsInfo_.recovery = RecoveryRequest::recoveryVersion(recoveryVersion_) ? recoveryVersion_ : nullptr;
         view_.information(settingsMenu_, settingsInfo_, &boot_diagnostics); // With how the previous run ended (fork #41).

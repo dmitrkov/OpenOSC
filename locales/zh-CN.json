@@ -136,6 +136,7 @@
         "settings_clear_waveforms": "清除波形",
         "settings_about": "关于",
         "settings_storage": "存储",
+        "settings_memory": "内存",
         "settings_performance": "性能",
         "settings_power": "电源",
         "settings_restore_settings": "恢复默认设置",
@@ -190,6 +191,7 @@
         "page_tooltips": "提示",
         "page_about": "关于",
         "page_storage": "存储",
+        "page_memory": "内存",
         "settings_language": "语言 / Language",
         "settings_path": "设置",
         "contrast_theme": "主题",
@@ -264,6 +266,25 @@
         "storage_free_failed": "无法读取可用空间（{code}）",
         "storage_full": "存储空间已满",
         "storage_free": "可用：{size} KiB",
+        "memory_static": {
+            "full": "固定分配, KiB",
+            "short": "KiB"
+        },
+        "memory_used": "已用",
+        "memory_free": "可用",
+        "memory_size": "容量",
+        "memory_gui_heap": {
+            "full": "界面内存",
+            "short": "界面"
+        },
+        "memory_heap_detail": {
+            "full": "峰值 {peak}，最大可用块 {block}",
+            "short": "峰值 {peak}，最大块 {block}"
+        },
+        "memory_note": {
+            "full": "{stack} 可用部分为 stack；界面内存在 {heap} 中",
+            "short": "{stack} 可用为 stack；界面内存在 {heap}"
+        },
         "gain_probe_ratio": "{numerator}:{denominator}（输入 CH{channel}）",
         "gain_no_factory_scale": "无出厂刻度",
         "gain_none": "无",

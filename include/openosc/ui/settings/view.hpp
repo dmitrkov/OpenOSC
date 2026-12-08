@@ -1,4 +1,5 @@
 #pragma once
+#include "openosc/data/memory.hpp"
 #include "openosc/platform/diagnostics.hpp"
 #include "openosc/settings/preferences.hpp"
 #include "openosc/storage/nor_wear.hpp"
@@ -20,6 +21,7 @@ struct DeviceInfo {
     const char *recovery = nullptr; // The Recovery in flash's version (fork #39); nullptr: it carries none.
 };
 namespace ui {
+struct TextCandidates;
 class SettingsView {
 public:
     SettingsView(lv_obj_t *parent, const MenuPalette &palette, MenuContent *content = nullptr) : content_(content), parent_(parent), palette_(palette) {}
@@ -30,9 +32,14 @@ public:
     // member or a text of the caller's: the controller's members lie in main()'s frame and its settings
     // frame under every page.
     void information(const SettingsMenu &menu, const DeviceInfo &info, const volatile Diagnostics *run = nullptr);
+    // Settings > Device > Memory (GitHub #458): the banks' static use, the application's Flash and the GUI heap.
+    void memory(const SettingsMenu &menu, const MemoryReport &report);
 
 private:
     lv_obj_t *text(const char *value, int x, int y, int width = 280, unsigned size = 12);
+    lv_obj_t *text(const char *value, int x, int y, int width, const lv_font_t *font, int height);
+    // The longest version of `candidates` that fits one line of `width` (IBM Plex 12, else 11 condensed).
+    lv_obj_t *fitted(const TextCandidates &candidates, int x, int y, int width, int height, const char *component);
     void breadcrumb(const SettingsMenu &menu);
     MenuContent *content_;
     lv_obj_t *parent_;
