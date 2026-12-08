@@ -523,6 +523,37 @@ void test_a_disk_inside_a_write_without_a_host_is_detached_after_the_wait() {
     TEST_ASSERT_EQUAL_INT(Wait, detach(500, 999, false));
     TEST_ASSERT_EQUAL_INT(Detach, detach(500, 1000, false));
 }
+// After a write that failed the device only waits for the host to clear the pipe and read the status: no
+// data can be lost any more, so a host that went silent there does not keep the disk (fork #66).
+void test_a_disk_whose_write_failed_is_detached_after_the_wait() {
+    failSecondOfThree();
+    TEST_ASSERT_EQUAL_UINT8(USBD_BOT_DATA_OUT_HALTED, msc.bot_state);
+    TEST_ASSERT_EQUAL_INT(Wait, detach(500, 999)); // A working host needs milliseconds for the rest.
+    TEST_ASSERT_EQUAL_INT(Detach, detach(500, 1000));
+    clearHalt(Out);
+    TEST_ASSERT_EQUAL_UINT8(USBD_BOT_FAILED_CSW, msc.bot_state);
+    TEST_ASSERT_EQUAL_INT(Wait, detach(500, 999));
+    TEST_ASSERT_EQUAL_INT(Detach, detach(500, 1000));
+    statusDelivered();
+    TEST_ASSERT_EQUAL_INT(Detach, detach(20, 0)); // The command is complete.
+}
+// The same for a read that failed inside its data, and for a command rejected before any: the host owes
+// only the clear-halt.
+void test_a_disk_whose_read_failed_is_detached_after_the_wait() {
+    beginRead(3, 0);
+    dataDelivered(false);
+    TEST_ASSERT_EQUAL_INT(Wait, detach(500, 999));
+    TEST_ASSERT_EQUAL_INT(Detach, detach(500, 1000));
+    clearHalt(In);
+    TEST_ASSERT_EQUAL_UINT8(USBD_BOT_FAILED_CSW, msc.bot_state);
+    TEST_ASSERT_EQUAL_INT(Detach, detach(500, 1000));
+}
+void test_a_disk_inside_a_read_is_refused_after_the_wait() {
+    beginRead(3, 0);
+    dataDelivered(true);
+    TEST_ASSERT_EQUAL_INT(Wait, detach(500, 999));
+    TEST_ASSERT_EQUAL_INT(Refuse, detach(500, 1000));
+}
 void test_a_stored_chunk_neither_halts_nor_answers() {
     beginWrite(3);
     chunk(Sector, true);
@@ -549,6 +580,9 @@ int main() {
     RUN_TEST(test_an_idle_disk_on_a_busy_bus_is_refused_after_the_wait);
     RUN_TEST(test_a_disk_inside_a_write_is_refused_after_the_wait);
     RUN_TEST(test_a_disk_inside_a_write_without_a_host_is_detached_after_the_wait);
+    RUN_TEST(test_a_disk_whose_write_failed_is_detached_after_the_wait);
+    RUN_TEST(test_a_disk_whose_read_failed_is_detached_after_the_wait);
+    RUN_TEST(test_a_disk_inside_a_read_is_refused_after_the_wait);
     RUN_TEST(test_a_rejected_write_is_answered_failed);
     RUN_TEST(test_a_rejected_twelve_byte_write_is_answered_failed);
     RUN_TEST(test_a_write_without_the_medium_is_answered_failed);
