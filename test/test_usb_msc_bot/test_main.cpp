@@ -40,14 +40,15 @@ int8_t write(uint8_t, uint8_t *, uint32_t, uint16_t count) {
 int8_t maxLun() { return 0; }
 USBD_StorageTypeDef storage = {ok, capacity, ok, ok, read, write, maxLun, nullptr};
 
-// The host's WRITE(10) of `sectors` sectors from sector `first` arrives in its command wrapper.
-void beginWrite(uint32_t sectors, uint32_t first = 0) {
+// The host's WRITE(10) or READ(10) of `sectors` sectors from sector `first` arrives in its command wrapper.
+void begin(uint8_t command, uint32_t sectors, uint32_t first) {
     std::memset(&msc.cbw, 0, sizeof msc.cbw);
     msc.cbw.dSignature = USBD_BOT_CBW_SIGNATURE;
     msc.cbw.dTag = Tag;
     msc.cbw.dDataLength = sectors * Sector;
+    msc.cbw.bmFlags = command == SCSI_READ10 ? 0x80 : 0; // The direction bit: Data-In.
     msc.cbw.bCBLength = 10;
-    msc.cbw.CB[0] = SCSI_WRITE10;
+    msc.cbw.CB[0] = command;
     msc.cbw.CB[2] = uint8_t(first >> 24);
     msc.cbw.CB[3] = uint8_t(first >> 16);
     msc.cbw.CB[4] = uint8_t(first >> 8);
@@ -56,6 +57,8 @@ void beginWrite(uint32_t sectors, uint32_t first = 0) {
     bus.received = USBD_BOT_CBW_LENGTH;
     MSC_BOT_DataOut(&device, Out);
 }
+void beginWrite(uint32_t sectors, uint32_t first = 0) { begin(SCSI_WRITE10, sectors, first); }
+void beginRead(uint32_t sectors, uint32_t first) { begin(SCSI_READ10, sectors, first); }
 // A command wrapper that is not valid (no signature), with data announced.
 void beginInvalid() {
     std::memset(&msc.cbw, 0, sizeof msc.cbw);
@@ -106,6 +109,21 @@ void assertRejectedWriteIsAnswered() {
     TEST_ASSERT_EQUAL_UINT(before.commandArms + 1, bus.commandArms);
     TEST_ASSERT_EQUAL_UINT8(USBD_BOT_IDLE, msc.bot_state);
     TEST_ASSERT_EQUAL_UINT(before.stored, bus.stored);
+}
+// A READ the device rejects at the command, one sector past the volume's end (6.7.2, case 4: the host
+// expects data, the device sends none). The device halts Bulk-In; the host clears it and reads the status:
+// failed, with the whole length as the residue. Bulk-Out is not touched.
+void assertRejectedReadIsAnswered() {
+    const Bus before = bus;
+    beginRead(1, Sectors);
+    TEST_ASSERT_EQUAL_UINT(before.outStalls, bus.outStalls);
+    TEST_ASSERT_EQUAL_UINT(before.inStalls + 1, bus.inStalls);
+    TEST_ASSERT_EQUAL_UINT(before.statuses, bus.statuses);
+    clearHalt(In);
+    TEST_ASSERT_EQUAL_UINT(before.statuses + 1, bus.statuses);
+    assertStatus(USBD_CSW_CMD_FAILED, Sector);
+    TEST_ASSERT_EQUAL_UINT(before.commandArms + 1, bus.commandArms);
+    TEST_ASSERT_EQUAL_UINT8(USBD_BOT_IDLE, msc.bot_state);
 }
 }
 
@@ -255,6 +273,13 @@ void test_a_rejected_write_after_a_reset_and_a_served_one_is_answered_failed() {
     assertStatus(USBD_CSW_CMD_PASSED, 0);
     assertRejectedWriteIsAnswered();
 }
+void test_a_rejected_read_is_answered_failed() {
+    assertRejectedReadIsAnswered();
+}
+void test_a_rejected_read_after_a_reset_is_answered_failed() {
+    resetRecovery();
+    assertRejectedReadIsAnswered();
+}
 // A command wrapper that is not valid halts both pipes until a Reset Recovery, whatever the host clears
 // (6.6.1), after an earlier reset too.
 void test_an_invalid_command_after_a_reset_halts_both_pipes_until_the_next_reset() {
@@ -303,6 +328,8 @@ int main() {
     RUN_TEST(test_a_rejected_write_is_answered_failed);
     RUN_TEST(test_a_rejected_write_after_a_reset_is_answered_failed);
     RUN_TEST(test_a_rejected_write_after_a_reset_and_a_served_one_is_answered_failed);
+    RUN_TEST(test_a_rejected_read_is_answered_failed);
+    RUN_TEST(test_a_rejected_read_after_a_reset_is_answered_failed);
     RUN_TEST(test_an_invalid_command_after_a_reset_halts_both_pipes_until_the_next_reset);
     return UNITY_END();
 }
