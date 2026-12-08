@@ -525,28 +525,56 @@ void test_a_disk_inside_a_write_without_a_host_is_detached_after_the_wait() {
 }
 // After a write that failed the device only waits for the host to clear the pipe and read the status: no
 // data can be lost any more, so a host that went silent there does not keep the disk (fork #66).
-void test_a_disk_whose_write_failed_is_detached_after_the_wait() {
+// The host is silent when the bus has been quiet for the whole wait since the command failed: a working
+// host clears the pipe and reads the status within milliseconds of the failure, and must have them.
+void assertDetachedOnlyFromASilentHost() {
+    TEST_ASSERT_EQUAL_INT(Wait, detach(999, 999));
+    TEST_ASSERT_EQUAL_INT(Detach, detach(1000, 0)); // It went silent before the detach was asked for.
+    TEST_ASSERT_EQUAL_INT(Detach, detach(1000, 1000));
+    TEST_ASSERT_EQUAL_INT(Wait, detach(5, 999));
+    TEST_ASSERT_EQUAL_INT(Refuse, detach(5, 1000)); // The command failed 5 ms ago, at the end of the wait.
+    TEST_ASSERT_EQUAL_INT(Refuse, detach(999, 1000));
+    TEST_ASSERT_EQUAL_INT(Detach, detach(5, 1000, false)); // No host at all.
+}
+void test_a_disk_whose_write_failed_is_detached_from_a_silent_host() {
     failSecondOfThree();
     TEST_ASSERT_EQUAL_UINT8(USBD_BOT_DATA_OUT_HALTED, msc.bot_state);
-    TEST_ASSERT_EQUAL_INT(Wait, detach(500, 999)); // A working host needs milliseconds for the rest.
-    TEST_ASSERT_EQUAL_INT(Detach, detach(500, 1000));
+    assertDetachedOnlyFromASilentHost();
     clearHalt(Out);
     TEST_ASSERT_EQUAL_UINT8(USBD_BOT_FAILED_CSW, msc.bot_state);
-    TEST_ASSERT_EQUAL_INT(Wait, detach(500, 999));
-    TEST_ASSERT_EQUAL_INT(Detach, detach(500, 1000));
+    assertDetachedOnlyFromASilentHost();
     statusDelivered();
     TEST_ASSERT_EQUAL_INT(Detach, detach(20, 0)); // The command is complete.
 }
-// The same for a read that failed inside its data, and for a command rejected before any: the host owes
-// only the clear-halt.
-void test_a_disk_whose_read_failed_is_detached_after_the_wait() {
+// The same for a read that failed inside its data: the host owes only the clear-halt.
+void test_a_disk_whose_read_failed_is_detached_from_a_silent_host() {
     beginRead(3, 0);
     dataDelivered(false);
-    TEST_ASSERT_EQUAL_INT(Wait, detach(500, 999));
-    TEST_ASSERT_EQUAL_INT(Detach, detach(500, 1000));
+    TEST_ASSERT_EQUAL_UINT8(USBD_BOT_DATA_IN, msc.bot_state);
+    assertDetachedOnlyFromASilentHost();
     clearHalt(In);
     TEST_ASSERT_EQUAL_UINT8(USBD_BOT_FAILED_CSW, msc.bot_state);
-    TEST_ASSERT_EQUAL_INT(Detach, detach(500, 1000));
+    assertDetachedOnlyFromASilentHost();
+}
+// A command rejected before its data leaves the transport idle, but it is not complete: the host has yet to
+// clear the pipes and read its status.
+void test_a_disk_with_a_rejected_command_is_detached_from_a_silent_host() {
+    beginWrite(1, Sectors);
+    TEST_ASSERT_EQUAL_UINT8(USBD_BOT_IDLE, msc.bot_state);
+    TEST_ASSERT_EQUAL_INT(Wait, detach(20, 0));
+    assertDetachedOnlyFromASilentHost();
+    clearHalt(Out);
+    clearHalt(In);
+    statusDelivered();
+    TEST_ASSERT_EQUAL_INT(Detach, detach(20, 0));
+}
+// After a command wrapper that is not valid both pipes stay halted until the host's Reset Recovery.
+void test_a_disk_with_an_invalid_command_is_detached_from_a_silent_host() {
+    beginInvalid();
+    TEST_ASSERT_EQUAL_INT(Wait, detach(20, 0));
+    assertDetachedOnlyFromASilentHost();
+    resetRecovery();
+    TEST_ASSERT_EQUAL_INT(Detach, detach(20, 0));
 }
 void test_a_disk_inside_a_read_is_refused_after_the_wait() {
     beginRead(3, 0);
@@ -580,8 +608,10 @@ int main() {
     RUN_TEST(test_an_idle_disk_on_a_busy_bus_is_refused_after_the_wait);
     RUN_TEST(test_a_disk_inside_a_write_is_refused_after_the_wait);
     RUN_TEST(test_a_disk_inside_a_write_without_a_host_is_detached_after_the_wait);
-    RUN_TEST(test_a_disk_whose_write_failed_is_detached_after_the_wait);
-    RUN_TEST(test_a_disk_whose_read_failed_is_detached_after_the_wait);
+    RUN_TEST(test_a_disk_whose_write_failed_is_detached_from_a_silent_host);
+    RUN_TEST(test_a_disk_whose_read_failed_is_detached_from_a_silent_host);
+    RUN_TEST(test_a_disk_with_a_rejected_command_is_detached_from_a_silent_host);
+    RUN_TEST(test_a_disk_with_an_invalid_command_is_detached_from_a_silent_host);
     RUN_TEST(test_a_disk_inside_a_read_is_refused_after_the_wait);
     RUN_TEST(test_a_rejected_write_is_answered_failed);
     RUN_TEST(test_a_rejected_twelve_byte_write_is_answered_failed);
