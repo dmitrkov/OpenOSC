@@ -302,9 +302,8 @@ static void  MSC_BOT_CBW_Decode(USBD_HandleTypeDef *pdev)
   else
   {
     /* OpenOSC: a valid command ends the host's Reset Recovery (BOT 1.0, section 5.3.4).
-       Otherwise the status stays RECOVERY until the next configuration: MSC_BOT_Abort then
-       skips the Bulk-Out halt of a command rejected here, and the Bulk-In clear-halt sends
-       no CSW for it. From here on a Bulk-In clear-halt is answered as before the reset. */
+       Otherwise the status stays RECOVERY until the next configuration, and MSC_BOT_Abort
+       skips the Bulk-Out halt of a command with host data that is rejected here. */
     if (hmsc->bot_status == USBD_BOT_STATUS_RECOVERY)
     {
       hmsc->bot_status = USBD_BOT_STATUS_NORMAL;
@@ -459,6 +458,11 @@ static void  MSC_BOT_Abort(USBD_HandleTypeDef *pdev)
     (void)USBD_LL_StallEP(pdev, MSCInEpAdd);
     (void)USBD_LL_StallEP(pdev, MSCOutEpAdd);
   }
+  else
+  {
+    /* OpenOSC: the host's Bulk-In clear-halt asks for this command's CSW. */
+    hmsc->bot_status = USBD_BOT_STATUS_ABORTED;
+  }
 }
 
 /**
@@ -498,8 +502,13 @@ void  MSC_BOT_CplClrFeature(USBD_HandleTypeDef *pdev, uint8_t epnum)
       MSC_BOT_SendCSW(pdev, USBD_CSW_CMD_FAILED);
     }
   }
-  else if (((epnum & 0x80U) == 0x80U) && (hmsc->bot_status != USBD_BOT_STATUS_RECOVERY))
+  else if (((epnum & 0x80U) == 0x80U) && (hmsc->bot_status == USBD_BOT_STATUS_ABORTED))
   {
+    /* OpenOSC: only for a command MSC_BOT_Abort rejected. The library sent a CSW for any
+       Bulk-In clear-halt outside a Reset Recovery, with no command to answer. The state
+       FAILED_CSW repeats this CSW until it is delivered and receives the next CBW only then. */
+    hmsc->bot_status = USBD_BOT_STATUS_NORMAL;
+    hmsc->bot_state = USBD_BOT_FAILED_CSW;
     MSC_BOT_SendCSW(pdev, USBD_CSW_CMD_FAILED);
   }
   else

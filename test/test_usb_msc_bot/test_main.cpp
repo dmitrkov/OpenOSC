@@ -110,6 +110,14 @@ void resetRecovery() {
     clearHalt(In);
     clearHalt(Out);
 }
+// The status of a rejected command is on its way to the host: the next command is received only once it is
+// delivered, as after a failed write.
+void assertNextCommandFollowsTheStatus(const Bus &before) {
+    TEST_ASSERT_EQUAL_UINT(before.commandArms, bus.commandArms);
+    statusDelivered();
+    TEST_ASSERT_EQUAL_UINT(before.commandArms + 1, bus.commandArms);
+    TEST_ASSERT_EQUAL_UINT8(USBD_BOT_IDLE, msc.bot_state);
+}
 // A WRITE the device rejects at the command: one sector past the volume's end, or any sector when the test
 // took the medium away or protected it (6.7.3, case 9: the host expects to send data, the device takes
 // none). The device ends the transfer by halting Bulk-Out; the host clears it and asks for the status,
@@ -124,8 +132,7 @@ void assertRejectedWriteIsAnswered(uint8_t command = SCSI_WRITE10, uint32_t firs
     clearHalt(In);
     TEST_ASSERT_EQUAL_UINT(before.statuses + 1, bus.statuses);
     assertStatus(USBD_CSW_CMD_FAILED, Sector);
-    TEST_ASSERT_EQUAL_UINT(before.commandArms + 1, bus.commandArms);
-    TEST_ASSERT_EQUAL_UINT8(USBD_BOT_IDLE, msc.bot_state);
+    assertNextCommandFollowsTheStatus(before);
     TEST_ASSERT_EQUAL_UINT(before.stored, bus.stored);
 }
 // A command the device does not serve is a command that failed (6.6.4: the status is Command Failed), not a
@@ -140,7 +147,7 @@ void assertUnservedCommandFails(uint32_t length, bool dataIn) {
     if (bus.statuses == before.statuses && bus.inStalls > before.inStalls) clearHalt(In);
     TEST_ASSERT_EQUAL_UINT(before.statuses + 1, bus.statuses);
     assertStatus(USBD_CSW_CMD_FAILED, length);
-    TEST_ASSERT_EQUAL_UINT8(USBD_BOT_IDLE, msc.bot_state);
+    assertNextCommandFollowsTheStatus(before);
     beginWrite(1);
     chunk(Sector, true);
     assertStatus(USBD_CSW_CMD_PASSED, 0);
@@ -157,8 +164,7 @@ void assertRejectedReadIsAnswered() {
     clearHalt(In);
     TEST_ASSERT_EQUAL_UINT(before.statuses + 1, bus.statuses);
     assertStatus(USBD_CSW_CMD_FAILED, Sector);
-    TEST_ASSERT_EQUAL_UINT(before.commandArms + 1, bus.commandArms);
-    TEST_ASSERT_EQUAL_UINT8(USBD_BOT_IDLE, msc.bot_state);
+    assertNextCommandFollowsTheStatus(before);
 }
 }
 
@@ -329,6 +335,48 @@ void test_a_rejected_read_after_a_reset_is_answered_failed() {
     resetRecovery();
     assertRejectedReadIsAnswered();
 }
+// The host clears a halted Bulk-In to read a status the device owes (6.7.1 to 6.7.3). A clear-halt with no
+// rejected command waiting is no request for a status: one sent then is read with the next command.
+void test_a_bulk_in_clear_halt_with_no_command_waiting_sends_no_status() {
+    clearHalt(In);
+    TEST_ASSERT_EQUAL_UINT(0, bus.statuses);
+    TEST_ASSERT_EQUAL_UINT(0, bus.commandArms);
+    beginWrite(1);
+    chunk(Sector, true);
+    statusDelivered();
+    clearHalt(In);
+    TEST_ASSERT_EQUAL_UINT(1, bus.statuses);
+    assertStatus(USBD_CSW_CMD_PASSED, 0);
+}
+// A host that sends its next command before the reset's clear-halts (not the order of 5.3.4) gets that
+// command's status and no other.
+void test_a_reset_whose_clear_halts_come_after_the_next_command_sends_no_extra_status() {
+    MSC_BOT_Reset(&device);
+    beginWrite(1);
+    chunk(Sector, true);
+    statusDelivered();
+    clearHalt(In);
+    clearHalt(Out);
+    TEST_ASSERT_EQUAL_UINT(1, bus.statuses);
+    assertStatus(USBD_CSW_CMD_PASSED, 0);
+}
+// The status of a rejected command is sent again while it has not reached the host (a clear-halt flushes
+// the pipe), and never after.
+void test_a_rejected_commands_status_is_repeated_only_until_it_is_delivered() {
+    beginWrite(1, Sectors);
+    clearHalt(Out);
+    clearHalt(In);
+    TEST_ASSERT_EQUAL_UINT(1, bus.statuses);
+    clearHalt(In);
+    TEST_ASSERT_EQUAL_UINT(2, bus.statuses);
+    assertStatus(USBD_CSW_CMD_FAILED, Sector);
+    statusDelivered();
+    clearHalt(In);
+    TEST_ASSERT_EQUAL_UINT(2, bus.statuses);
+    beginWrite(1);
+    chunk(Sector, true);
+    assertStatus(USBD_CSW_CMD_PASSED, 0);
+}
 void test_a_command_the_device_does_not_serve_fails_without_data() {
     assertUnservedCommandFails(0, false);
 }
@@ -391,6 +439,9 @@ int main() {
     RUN_TEST(test_a_rejected_write_after_a_reset_and_a_served_one_is_answered_failed);
     RUN_TEST(test_a_rejected_read_is_answered_failed);
     RUN_TEST(test_a_rejected_read_after_a_reset_is_answered_failed);
+    RUN_TEST(test_a_bulk_in_clear_halt_with_no_command_waiting_sends_no_status);
+    RUN_TEST(test_a_reset_whose_clear_halts_come_after_the_next_command_sends_no_extra_status);
+    RUN_TEST(test_a_rejected_commands_status_is_repeated_only_until_it_is_delivered);
     RUN_TEST(test_a_command_the_device_does_not_serve_fails_without_data);
     RUN_TEST(test_a_command_the_device_does_not_serve_fails_with_data_from_the_host);
     RUN_TEST(test_a_command_the_device_does_not_serve_fails_with_data_to_the_host);
