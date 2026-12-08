@@ -4,15 +4,16 @@
 #include <initializer_list>
 
 namespace openosc::ui {
+bool TextCandidates::add(const char *value, i18n::Variant version) {
+    if (count >= Capacity || (count && !std::strcmp(value, text[count - 1]))) return false;
+    text[count] = value;
+    variant[count++] = uint8_t(version);
+    return true;
+}
 TextCandidates TextCandidates::of(TextId id) {
     TextCandidates c;
     c.id = id;
-    for (auto v : {i18n::Variant::Full, i18n::Variant::Short, i18n::Variant::Compact}) {
-        const char *text = tr(id, v);
-        if (c.count && !std::strcmp(text, c.text[c.count - 1])) continue; // A variant the language does not give.
-        c.text[c.count] = text;
-        c.variant[c.count++] = uint8_t(v);
-    }
+    for (auto v : {i18n::Variant::Full, i18n::Variant::Short, i18n::Variant::Compact}) c.add(tr(id, v), v);
     return c;
 }
 TextCandidates TextCandidates::of(const char *text) {

@@ -3,7 +3,6 @@
 #include "openosc/ui/components/text_fit.hpp"
 #include "openosc/ui/fonts.hpp"
 #include <cstdio>
-#include <cstring>
 
 namespace openosc::ui {
 namespace {
@@ -14,12 +13,14 @@ constexpr int column(unsigned index) { return Left + int(index) * (Width + Gap);
 // Kibibytes with three decimals, rounded: "1023.969". A step is under 1 byte, so a nonzero amount never
 // shows as 0.000 (32 free bytes are "0.031"); the floor keeps that true whatever the rounding.
 struct Kib {
+    struct Thousandths { unsigned long value; };
     char text[16];
-    explicit Kib(uint32_t bytes) {
-        unsigned long thousandths = static_cast<unsigned long>((uint64_t(bytes) * 1000 + 512) / 1024);
-        if (bytes && !thousandths) thousandths = 1;
-        std::snprintf(text, sizeof text, "%lu.%03lu", thousandths / 1000, thousandths % 1000);
+    static unsigned long thousandths(uint32_t bytes) {
+        const auto value = static_cast<unsigned long>((uint64_t(bytes) * 1000 + 512) / 1024);
+        return bytes && !value ? 1 : value;
     }
+    explicit Kib(Thousandths shown) { std::snprintf(text, sizeof text, "%lu.%03lu", shown.value / 1000, shown.value % 1000); }
+    explicit Kib(uint32_t bytes) : Kib(Thousandths{thousandths(bytes)}) {}
     operator const char *() const & { return text; }
     operator const char *() const && = delete;
 };
@@ -35,9 +36,7 @@ struct Formatted {
         c.id = Id;
         for (auto v : {i18n::Variant::Full, i18n::Variant::Short, i18n::Variant::Compact}) {
             i18n::format<Id>(text[c.count], sizeof text[c.count], v, first, second);
-            if (c.count && !std::strcmp(text[c.count], text[c.count - 1])) continue;
-            c.text[c.count] = text[c.count];
-            c.variant[c.count++] = uint8_t(v);
+            c.add(text[c.count], v);
         }
         return c;
     }
@@ -47,10 +46,18 @@ struct Formatted {
 void SettingsView::memory(const SettingsMenu &menu, const MemoryReport &report) {
     breadcrumb(menu);
     int y = Top;
-    // Used, free and size right-aligned in their columns; a dash each without a value.
+    // Used, free and size right-aligned in their columns; a dash each without a value. The smaller of used
+    // and free is rounded and the other is the rest of the size as shown, so the two add up to it.
     const auto numbers = [&](const uint32_t *bytes) {
+        Kib::Thousandths shown[3] = {};
+        if (bytes) {
+            const unsigned smaller = bytes[0] < bytes[1] ? 0 : 1;
+            shown[2].value = Kib::thousandths(bytes[2]);
+            shown[smaller].value = Kib::thousandths(bytes[smaller]);
+            shown[1 - smaller].value = shown[2].value - shown[smaller].value;
+        }
         for (unsigned i = 0; i < 3; ++i) {
-            const Kib value(bytes ? bytes[i] : 0);
+            const Kib value(shown[i]);
             auto *label = text(bytes ? static_cast<const char *>(value) : "-", column(i), y, Width, &openosc_mono_12, Height);
             lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_RIGHT, 0);
         }

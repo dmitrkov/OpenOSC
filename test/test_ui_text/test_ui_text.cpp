@@ -135,6 +135,23 @@ void test_choice_order() {
     i18n::select(i18n::English);
 }
 
+// A version built at run time (a formatted text) joins the candidates as a TextId's versions do: one that
+// repeats the version before it (a language without that variant) is left out, and a fourth is refused.
+void test_candidates_keep_each_version_once() {
+    TextCandidates candidates;
+    TEST_ASSERT_TRUE(candidates.add("Up 12:34:56", i18n::Variant::Full));
+    TEST_ASSERT_FALSE(candidates.add("Up 12:34:56", i18n::Variant::Short));
+    TEST_ASSERT_TRUE(candidates.add("12:34:56", i18n::Variant::Compact));
+    TEST_ASSERT_EQUAL_UINT(2, candidates.count);
+    TEST_ASSERT_EQUAL_STRING("Up 12:34:56", candidates.text[0]);
+    TEST_ASSERT_EQUAL_UINT(unsigned(i18n::Variant::Full), candidates.variant[0]);
+    TEST_ASSERT_EQUAL_STRING("12:34:56", candidates.text[1]);
+    TEST_ASSERT_EQUAL_UINT(unsigned(i18n::Variant::Compact), candidates.variant[1]);
+    TEST_ASSERT_TRUE(candidates.add("12:34", i18n::Variant::Compact));
+    TEST_ASSERT_FALSE(candidates.add("12", i18n::Variant::Compact));
+    TEST_ASSERT_EQUAL_UINT(TextCandidates::Capacity, candidates.count);
+}
+
 void test_apply_to_label() {
     auto *label = lv_label_create(lv_screen_active());
     TextChoice choice{"Ожид. размах", &openosc_ui_12, uint8_t(i18n::Variant::Short), 1, 0, 0, TextChoice::Outcome::Fits};
@@ -172,6 +189,7 @@ int main() {
     RUN_TEST(test_measurement_is_utf8_glyph_advances);
     RUN_TEST(test_shorter_versions_are_not_wider);
     RUN_TEST(test_choice_order);
+    RUN_TEST(test_candidates_keep_each_version_once);
     RUN_TEST(test_apply_to_label);
     RUN_TEST(test_language_switch);
     return UNITY_END();

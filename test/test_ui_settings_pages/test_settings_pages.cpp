@@ -233,7 +233,7 @@ void test_memory_page_accounting() {
     settings.open(ui::SettingsPage::Memory, ui::SettingsAction::None);
     lv_obj_clean(menu);
     ui::SettingsView(menu, fixturePalette()).memory(settings, report);
-    const auto texts = menuTexts();
+    auto texts = menuTexts();
     const auto row = [&](const char *name) {
         for (size_t i = 0; i + 3 < texts.size(); ++i)
             if (texts[i] == name) return std::vector<std::string>(texts.begin() + long(i) + 1, texts.begin() + long(i) + 4);
@@ -242,6 +242,19 @@ void test_memory_page_accounting() {
     TEST_ASSERT_TRUE(row("AXI") == (std::vector<std::string>{"1023.969", "0.031", "1024.000"}));
     TEST_ASSERT_TRUE(row("AHB") == (std::vector<std::string>{"128.000", "0.000", "128.000"}));
     TEST_ASSERT_TRUE(row("Flash") == (std::vector<std::string>{"1564.094", "227.906", "1792.000"}));
+    lv_obj_clean(menu);
+
+    // Used and free add up to the size as shown. 1601600 and 233408 bytes are 1564062.5 and 227937.5
+    // thousandths of a KiB: each rounded by itself, they came to 0.001 KiB more than the 1792.000 beside them.
+    MemoryRegion halves;
+    TEST_ASSERT_TRUE(MemoryRegion::of(halves, "Flash", 0x08040000, 0x1c0000, 0x08040400, 0x081c7040, 0x08200000));
+    TEST_ASSERT_EQUAL_UINT32(1601600, halves.used);
+    TEST_ASSERT_EQUAL_UINT32(233408, halves.free());
+    MemoryReport rounded;
+    TEST_ASSERT_TRUE(rounded.add(halves));
+    ui::SettingsView(menu, fixturePalette()).memory(settings, rounded);
+    texts = menuTexts();
+    TEST_ASSERT_TRUE(row("Flash") == (std::vector<std::string>{"1564.062", "227.938", "1792.000"}));
     lv_obj_clean(menu);
 
     MemoryRegion untouched;

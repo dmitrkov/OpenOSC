@@ -2,7 +2,6 @@
 #include "openosc/i18n/text.hpp"
 #include "openosc/ui/components/text_fit.hpp"
 #include <cstdio>
-#include <cstring>
 
 namespace openosc {
 namespace {
@@ -19,8 +18,8 @@ void fitUptime(lv_obj_t *label, uint32_t seconds) {
     i18n::format<TextId::Uptime>(compact, sizeof compact, i18n::Variant::Compact, time);
     ui::TextCandidates candidates;
     candidates.id = TextId::Uptime;
-    candidates.text[candidates.count] = full; candidates.variant[candidates.count++] = uint8_t(i18n::Variant::Full);
-    if (std::strcmp(full, compact)) { candidates.text[candidates.count] = compact; candidates.variant[candidates.count++] = uint8_t(i18n::Variant::Compact); }
+    candidates.add(full, i18n::Variant::Full);
+    candidates.add(compact, i18n::Variant::Compact);
     auto policy = ui::TextPolicy::faces(ui::Elements::font(12), ui::Elements::font(11));
     policy.critical = true;
     const auto choice = ui::TextFit::choose(candidates, policy, UptimeWidth, UptimeHeight);
