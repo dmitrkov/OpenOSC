@@ -68,7 +68,7 @@ jobs:
       # The release build above keeps nothing in .pio/build: the checks read a plain build of their own.
       - name: Check the stack budget and that no C heap is linked
         run: |
-          pio run -e firmware
+          pio run -e firmware -e recovery
           python scripts/test_stack_budget.py
           python scripts/test_no_heap.py
 

@@ -19,7 +19,7 @@ public:
     static constexpr uint32_t StartFailure = 0x57440001;
     // ResetRecord detail of the InitFailure that SYSTem:RESet:TEST WATChdog leaves ("TEST", fork #41).
     static constexpr uint32_t TestFailure = 0x54455354;
-    // ResetRecord detail of the InitFailure of a malloc in the application, which has no C heap ("HEAP", fork #46).
+    // ResetRecord detail of the InitFailure of a malloc in an image: neither has a C heap ("HEAP", fork #46, #61).
     static constexpr uint32_t HeapFailure = 0x48454150;
 
     // Takes IWDG1 over with our settings; if the update cannot be confirmed (SR), records why and
@@ -32,7 +32,8 @@ public:
     static void heartbeat();          // A pass of the main loop.
     static void progress();           // A step of a long operation inside one pass.
     static void expect(uint32_t ms);  // An operation of up to `ms` (bounded) in this pass.
-    // A failure the image cannot continue from: recorded, never fed again, reset by the watchdog.
+    // A failure the image cannot continue from: recorded (not over the other image's record), never fed
+    // again, reset by the watchdog, which it starts if the image has not yet.
     [[noreturn]] static void fatal(uint32_t error);
     // The application stack reached its guard (StackGuard): recorded as StackOverflow (detail: the
     // guard words that survived), never fed again, reset by the watchdog like fatal().

@@ -71,8 +71,8 @@ at each stage of a pass. When a reset comes with no record, the stage tells wher
 
 At its start an image copies the record and the reset flags of `RCC_RSR` into `boot_diagnostics`. The
 application then clears both, so the next start shows a new cause. Recovery clears neither the flags nor a
-record of the application. It removes only its own records: a fault or interrupt record, when it shows its
-menu because of it, and a stall record, when its run ends on request.
+record of the application. It removes only its own records: a fault, interrupt or `HEAP` record, when it
+shows its menu because of it, and a stall record, when its run ends on request.
 
 On a ZT703S the record and the flags stay correct through the reset and the factory boot. `SYSTem:RESet:TEST`
 showed this. After a reset the flags always include the software reset next to the cause: the chain from
@@ -87,7 +87,7 @@ the factory boot to Recovery makes one.
 | A failed LVGL assertion | 6 `Assert` | `pc`: the code that called the assertion | LVGL heap: free bytes in the high 16 bits, the largest free block in the low 16 bits | At once | Software |
 | The watchdog settings are not confirmed at the start | 3 `InitFailure`, only when no record is there | 0 | `0x57440001` | At once | Software |
 | A start that failed | 3 `InitFailure` | 0 | The error code: 2 the display of Recovery, 4 the clock of the application, or the error of `Board::initialize()` | By the watchdog | Watchdog |
-| A `malloc` in the application, which has no C heap | 3 `InitFailure` | 0 | `0x48454150`, the letters `HEAP` | By the watchdog | Watchdog |
+| A `malloc` in the application or in Recovery: neither has a C heap | 3 `InitFailure` | 0 | `0x48454150`, the letters `HEAP` | By the watchdog | Watchdog |
 | The stack reached its guard | 5 `StackOverflow` | 0 | The number of guard words that stayed intact | By the watchdog | Watchdog |
 | A stall in a wait that services | 4 `Stall` | `pc`: the code that called the service. `lr`: the code that the millisecond tick interrupted, or 0 | Milliseconds since the last progress | By the watchdog | Watchdog |
 | A stall with no service | 4 `Stall` | `pc`: the code that the millisecond tick interrupted. `lr`: the stacked link register of that code | Milliseconds since the last progress | By the watchdog | Watchdog |
@@ -95,7 +95,8 @@ the factory boot to Recovery makes one.
 | A brownout or a power-on | No record | | | | Brownout or power-on |
 
 "By the watchdog" means that the firmware writes the record, stops feeding the watchdog and waits in a
-loop. The reset comes at most 4.1 s later, and the screen does not change during that time. "At once" is
+loop. It starts the watchdog before the loop, in case the run ends before the image has taken the watchdog
+over. The reset comes at most 4.1 s later, and the screen does not change during that time. "At once" is
 a system reset request (`SystemReset::now()`). If the request fails, the watchdog resets the image.
 
 The fault handlers call no function and feed no watchdog. They read the stacked frame only when it is
@@ -105,8 +106,14 @@ A stall record that is no longer true is removed. This happens when the main loo
 all, and when the run ends on request (power off, restart, a start of the other image). A stall never
 replaces a record of the other image.
 
-A fault in Recovery makes Recovery show its menu at the next start. It does not start the application
-automatically into the same fault.
+A failed start or a `malloc` does not replace a record of the other image either. Recovery keeps the record
+of the application for the next start of the application. When Recovery ends this way while it holds that
+record, it writes no record of its own, and the watchdog resets it as in the other cases.
+
+A fault, an interrupt with no handler or a `malloc` in Recovery makes Recovery show its menu at the next
+start. It does not start the application automatically into the same failure. Recovery knows of a `malloc`
+from its own record only: when it wrote none, because it holds a record of the application, it starts as
+usual. Hold F2 at power-on to get the menu then.
 
 ## The stack guard
 
@@ -119,9 +126,10 @@ above the guard with a reserve. `SYSTem:STACk?` gives the measured margin on the
 
 ## The C heap
 
-The application allocates from the LVGL pool only. `malloc` is linked, because library code refers to it,
-but nothing calls it. The application's `_sbrk` (`src/application/heap_guard.cpp`) ends the run with the
-`HEAP` record if something does. `scripts/test_no_heap.py` checks in CI that no other `_sbrk` is linked.
+The application allocates from the LVGL pool only, and Recovery does not allocate. `malloc` is linked in both
+images, because library code refers to it, but nothing calls it. Their `_sbrk` (`src/platform/heap_guard.cpp`)
+ends the run with the `HEAP` record if something does. `scripts/test_no_heap.py` checks in CI that no other
+`_sbrk` is linked in either image.
 
 ## What the instrument shows
 
@@ -137,7 +145,7 @@ but nothing calls it. The application's `_sbrk` (`src/application/heap_guard.cpp
 | --- | --- |
 | `IWDG stack 12` | Watchdog reset. The stack reached its guard, 12 guard words stayed intact. |
 | `SOFT fault 0804A1B2` | Software reset. A fault at that address. |
-| `IWDG init 48454150` | Watchdog reset. A `malloc` in the application. |
+| `IWDG init 48454150` | Watchdog reset. A `malloc` in the application or in Recovery. |
 | `IWDG stall 08074468` | Watchdog reset. A stall, with the address of the code. |
 | `IWDG at render` | Watchdog reset with no record. The main loop was in its render stage. |
 

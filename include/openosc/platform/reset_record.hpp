@@ -31,10 +31,13 @@ struct ResetRecord {
     }
     // Recovery's start (PR #29): Recovery itself faulted last time (a fault or an unexpected interrupt,
     // e.g. on an ECC-broken header after a cut update), so its menu comes up instead of an auto-start into
-    // the same fault. Taken once: the record is consumed, the next start launches as before.
-    static bool takeRecoveryFault(volatile ResetRecord &r) {
+    // the same fault. Taken once: the record is consumed, the next start launches as before. A malloc of
+    // Recovery's counts too (fork #61): its record is an InitFailure with the detail `heapFailure`
+    // (Watchdog::HeapFailure), and on the way to the application it would end every start alike.
+    static bool takeRecoveryFault(volatile ResetRecord &r, uint32_t heapFailure) {
         const bool faulted = valid(r) && r.source == uint32_t(Source::Recovery) &&
-                             (r.cause == uint32_t(Cause::Fault) || r.cause == uint32_t(Cause::Interrupt));
+                             (r.cause == uint32_t(Cause::Fault) || r.cause == uint32_t(Cause::Interrupt) ||
+                              (r.cause == uint32_t(Cause::InitFailure) && r.detail == heapFailure));
         if (faulted) r.magic = 0;
         return faulted;
     }

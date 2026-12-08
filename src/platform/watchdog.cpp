@@ -113,7 +113,12 @@ void Watchdog::expect(uint32_t ms) {
     status_ |= Watchdog::Halted; boot_diagnostics.watchdog = status_; // First: the tick writes no stall over this.
     policy_.halt();
     __COMPILER_BARRIER(); // Both stored before the record is written.
-    record(cause, 0, detail);
+    // Not over the other image's record, as a stall's is not: Recovery keeps the application's failure for the
+    // application's next start, and its own end must not cost that one's addresses (fork #61).
+    if (!ResetRecord::another(ResetRecord::retained(), ThisImage)) record(cause, 0, detail);
+    // An end before start() (a malloc in a constructor, fork #61) must not wait for a watchdog nobody started:
+    // a running one is unaffected, as in start().
+    IWDG1->KR = KeyStart;
     while (true) __NOP();
 }
 [[noreturn]] void Watchdog::fatal(uint32_t error) { halted(ResetRecord::Cause::InitFailure, error); }

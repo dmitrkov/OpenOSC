@@ -2,6 +2,7 @@
 // the notice at the start. The reset flags are RCC_RSR bits (vendor/cmsis/stm32h7b0xx.h, RCC_RSR_*_Pos: BORRSTF 21,
 // PINRSTF 22, PORRSTF 23, SFTRSTF 24, IWDG1RSTF 26, WWDG1RSTF 28); the causes are ResetRecord::Cause.
 #include "openosc/platform/reset_report.hpp"
+#include "openosc/platform/watchdog.hpp"
 #include <cstring>
 #include <initializer_list>
 #include <unity.h>
@@ -36,6 +37,13 @@ const char *brief(const ResetReport &report) {
 ResetRecord left(ResetRecord::Source source, ResetRecord::Cause cause) {
     ResetRecord r = {};
     r.cause = uint32_t(cause); r.source = uint32_t(source); r.pc = 0x08051234;
+    ResetRecord::seal(r);
+    return r;
+}
+// A malloc in an image, which has no C heap, ends its run with this record (Watchdog::HeapFailure: "HEAP").
+ResetRecord heapEnd(ResetRecord::Source source) {
+    ResetRecord r = left(source, ResetRecord::Cause::InitFailure);
+    r.detail = openosc::Watchdog::HeapFailure;
     ResetRecord::seal(r);
     return r;
 }
@@ -199,6 +207,40 @@ void test_a_recovery_stall_without_a_watchdog_reset_is_expected() {
     d.resetFlags = Software | Pin; d.lastSource = uint32_t(ResetRecord::Source::Application);
     TEST_ASSERT_TRUE(ResetReport::of(d).unexpected());
 }
+// Recovery's start after Recovery itself failed: its menu, once, instead of an auto-start into the same failure.
+void test_recovery_takes_its_own_fault_once() {
+    for (const auto cause : {ResetRecord::Cause::Fault, ResetRecord::Cause::Interrupt}) {
+        ResetRecord r = left(ResetRecord::Source::Recovery, cause);
+        TEST_ASSERT_TRUE(ResetRecord::takeRecoveryFault(r, openosc::Watchdog::HeapFailure));
+        TEST_ASSERT_FALSE(ResetRecord::valid(r));
+        TEST_ASSERT_FALSE(ResetRecord::takeRecoveryFault(r, openosc::Watchdog::HeapFailure));
+    }
+}
+// A malloc on Recovery's way to the application would end every start the same way (fork #61).
+void test_recovery_takes_its_own_malloc_once() {
+    ResetRecord r = heapEnd(ResetRecord::Source::Recovery);
+    TEST_ASSERT_TRUE(ResetRecord::takeRecoveryFault(r, openosc::Watchdog::HeapFailure));
+    TEST_ASSERT_FALSE(ResetRecord::valid(r));
+    TEST_ASSERT_FALSE(ResetRecord::takeRecoveryFault(r, openosc::Watchdog::HeapFailure));
+}
+void test_recovery_leaves_its_other_records_and_the_applications() {
+    // A start that failed for another reason (2: Recovery's display) and a stall go on as before.
+    ResetRecord r = left(ResetRecord::Source::Recovery, ResetRecord::Cause::InitFailure);
+    r.detail = 2;
+    ResetRecord::seal(r);
+    TEST_ASSERT_FALSE(ResetRecord::takeRecoveryFault(r, openosc::Watchdog::HeapFailure));
+    TEST_ASSERT_TRUE(ResetRecord::valid(r));
+    r = left(ResetRecord::Source::Recovery, ResetRecord::Cause::Stall);
+    TEST_ASSERT_FALSE(ResetRecord::takeRecoveryFault(r, openosc::Watchdog::HeapFailure));
+    TEST_ASSERT_TRUE(ResetRecord::valid(r));
+    // The application's failures are the application's to report.
+    r = heapEnd(ResetRecord::Source::Application);
+    TEST_ASSERT_FALSE(ResetRecord::takeRecoveryFault(r, openosc::Watchdog::HeapFailure));
+    TEST_ASSERT_TRUE(ResetRecord::valid(r));
+    r = left(ResetRecord::Source::Application, ResetRecord::Cause::Fault);
+    TEST_ASSERT_FALSE(ResetRecord::takeRecoveryFault(r, openosc::Watchdog::HeapFailure));
+    TEST_ASSERT_TRUE(ResetRecord::valid(r));
+}
 void test_no_record_stays_no_record() {
     ResetRecord r = {};
     ResetRecord::forgetStall(r, ResetRecord::Source::Application);
@@ -213,6 +255,9 @@ int main() {
     RUN_TEST(test_only_another_images_valid_record_is_kept_from_a_stall);
     RUN_TEST(test_a_recovery_stall_without_a_watchdog_reset_is_expected);
     RUN_TEST(test_no_record_stays_no_record);
+    RUN_TEST(test_recovery_takes_its_own_fault_once);
+    RUN_TEST(test_recovery_takes_its_own_malloc_once);
+    RUN_TEST(test_recovery_leaves_its_other_records_and_the_applications);
     RUN_TEST(test_the_query_lists_the_flags_and_the_whole_record);
     RUN_TEST(test_a_run_without_a_record_answers_cause_zero);
     RUN_TEST(test_the_longest_answer_fits_and_a_short_buffer_gets_nothing);

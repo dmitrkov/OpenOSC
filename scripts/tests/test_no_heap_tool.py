@@ -29,6 +29,13 @@ class NoHeapTest(unittest.TestCase):
     def test_malloc_without_any_sbrk_is_reported(self):
         self.assertEqual(1, len(heap.problems({"_malloc_r": 1}, OWN)))
 
+    def test_the_application_and_recovery_are_checked_by_default(self):
+        build = heap.ROOT / ".pio/build"
+        self.assertEqual([build / "firmware/firmware.elf", build / "recovery/firmware.elf"], heap.images([]))
+
+    def test_named_images_replace_the_default_ones(self):
+        self.assertEqual([Path("a.elf"), Path("b.elf")], heap.images(["a.elf", "b.elf"]))
+
 
 if __name__ == "__main__":
     unittest.main()
