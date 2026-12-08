@@ -47,6 +47,8 @@ private:
     void installRequested();
     void message(const char* title, const char* detail);
     bool releaseHost();
+    bool releaseDisk(); // The USB disk off the bus and the medium Recovery's, or neither needed (a power off).
+    void releaseFailed(const char* title, const char* detail); // The message of a releaseDisk() that failed.
     bool openVolume(const char* branch); // RecoveryVolume::open; false: its message is shown.
     Display& screen_;
     RecoveryScreens views_;

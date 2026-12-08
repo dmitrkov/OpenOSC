@@ -105,11 +105,27 @@ bool RecoveryController::releaseHost() {
         views_.disconnect(yes_);
         return false;
     }
-    if (!usb_.stop()) {
-        message("USB ERROR", "CANNOT RELEASE THE DISK");
+    if (!releaseDisk()) {
+        releaseFailed("USB ERROR", "CANNOT RELEASE THE DISK");
         return false;
     }
     return true;
+}
+// A power off goes on without the medium once the disk is off the bus (fork #66): what keeps the medium
+// then is the block a failed host write left in the cache, which the NOR still refuses. The host was told
+// that write failed, and the instrument must not stay on for it. The block is not tried again on the way:
+// each try may wait out the NOR.
+bool RecoveryController::releaseDisk() {
+    const bool poweringOff = action_ == Action::PowerOff;
+    if (poweringOff && !usb_.active()) return true;
+    return usb_.stop() || (poweringOff && !usb_.active());
+}
+// The disk is still on the bus: the host has a command under way, and `title` and `detail` say what to do.
+// It is off the bus and the medium did not come back: the NOR refused the block a failed host write left,
+// which nothing on the host can finish.
+void RecoveryController::releaseFailed(const char* title, const char* detail) {
+    if (usb_.active()) message(title, detail);
+    else message("STORAGE ERROR", disk_.error() ? disk_.error() : "CANNOT WRITE THE DISK");
 }
 void RecoveryController::begin(Action action) {
     action_ = action;
