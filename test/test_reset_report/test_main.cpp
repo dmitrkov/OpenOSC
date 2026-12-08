@@ -195,6 +195,22 @@ void test_only_another_images_valid_record_is_kept_from_a_stall() {
     const ResetRecord none = {};
     TEST_ASSERT_FALSE(ResetRecord::another(none, ResetRecord::Source::Recovery));
 }
+// A stall is the weakest record: it may still be taken back, so it replaces nothing that is to be reported.
+// Recovery keeps the application's failure and, of its own, a failed start and a malloc (fork #61) for the
+// application's next start; a slow step in its menu must not replace any of them. A stall of its own is
+// replaced by the newer one.
+void test_a_stall_replaces_only_a_stall_of_its_own_image() {
+    const auto recovery = ResetRecord::Source::Recovery, application = ResetRecord::Source::Application;
+    const ResetRecord malloc = heapEnd(recovery), start = left(recovery, ResetRecord::Cause::InitFailure),
+                      fault = left(application, ResetRecord::Cause::Fault), others = left(application, ResetRecord::Cause::Stall),
+                      own = left(recovery, ResetRecord::Cause::Stall), none = {};
+    TEST_ASSERT_TRUE(ResetRecord::outlastsStall(malloc, recovery));
+    TEST_ASSERT_TRUE(ResetRecord::outlastsStall(start, recovery));
+    TEST_ASSERT_TRUE(ResetRecord::outlastsStall(fault, recovery));
+    TEST_ASSERT_TRUE(ResetRecord::outlastsStall(others, recovery));
+    TEST_ASSERT_FALSE(ResetRecord::outlastsStall(own, recovery));
+    TEST_ASSERT_FALSE(ResetRecord::outlastsStall(none, recovery));
+}
 // Recovery started the application in the pass that recorded a stall (a slow NOR step before its START): no
 // reset followed, and a Recovery in flash from before the stall was taken back there still leaves the record.
 void test_a_recovery_stall_without_a_watchdog_reset_is_expected() {
@@ -216,12 +232,20 @@ void test_recovery_takes_its_own_fault_once() {
         TEST_ASSERT_FALSE(ResetRecord::takeRecoveryFault(r, openosc::Watchdog::HeapFailure));
     }
 }
-// A malloc on Recovery's way to the application would end every start the same way (fork #61).
-void test_recovery_takes_its_own_malloc_once() {
+// A malloc on Recovery's way to the application would end every start the same way (fork #61): the menu
+// comes up for it too. Its record stays: Recovery shows no cause, so the application reports it at its next
+// start and consumes it, and until then every start brings the menu.
+void test_recovery_shows_its_menu_after_its_own_malloc_and_keeps_the_record() {
     ResetRecord r = heapEnd(ResetRecord::Source::Recovery);
     TEST_ASSERT_TRUE(ResetRecord::takeRecoveryFault(r, openosc::Watchdog::HeapFailure));
-    TEST_ASSERT_FALSE(ResetRecord::valid(r));
-    TEST_ASSERT_FALSE(ResetRecord::takeRecoveryFault(r, openosc::Watchdog::HeapFailure));
+    TEST_ASSERT_TRUE(ResetRecord::valid(r));
+    TEST_ASSERT_EQUAL_HEX32(openosc::Watchdog::HeapFailure, r.detail);
+    TEST_ASSERT_TRUE(ResetRecord::takeRecoveryFault(r, openosc::Watchdog::HeapFailure));
+    // The application's start after the menu's START: the notice names the malloc.
+    Diagnostics d = {};
+    d.resetFlags = Watchdog | Pin; d.lastCause = r.cause; d.lastSource = r.source; d.lastDetail = r.detail;
+    TEST_ASSERT_TRUE(ResetReport::of(d).unexpected());
+    TEST_ASSERT_EQUAL_STRING("IWDG init 48454150", brief(ResetReport::of(d)));
 }
 void test_recovery_leaves_its_other_records_and_the_applications() {
     // A start that failed for another reason (2: Recovery's display) and a stall go on as before.
@@ -253,10 +277,11 @@ int main() {
     RUN_TEST(test_a_requested_end_forgets_a_stall_of_its_own_image);
     RUN_TEST(test_a_requested_end_keeps_the_other_images_record_and_a_failure);
     RUN_TEST(test_only_another_images_valid_record_is_kept_from_a_stall);
+    RUN_TEST(test_a_stall_replaces_only_a_stall_of_its_own_image);
     RUN_TEST(test_a_recovery_stall_without_a_watchdog_reset_is_expected);
     RUN_TEST(test_no_record_stays_no_record);
     RUN_TEST(test_recovery_takes_its_own_fault_once);
-    RUN_TEST(test_recovery_takes_its_own_malloc_once);
+    RUN_TEST(test_recovery_shows_its_menu_after_its_own_malloc_and_keeps_the_record);
     RUN_TEST(test_recovery_leaves_its_other_records_and_the_applications);
     RUN_TEST(test_the_query_lists_the_flags_and_the_whole_record);
     RUN_TEST(test_a_run_without_a_record_answers_cause_zero);

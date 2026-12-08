@@ -71,8 +71,8 @@ at each stage of a pass. When a reset comes with no record, the stage tells wher
 
 At its start an image copies the record and the reset flags of `RCC_RSR` into `boot_diagnostics`. The
 application then clears both, so the next start shows a new cause. Recovery clears neither the flags nor a
-record of the application. It removes only its own records: a fault, interrupt or `HEAP` record, when it
-shows its menu because of it, and a stall record, when its run ends on request.
+record of the application. It removes only its own records: a fault or interrupt record, when it shows its
+menu because of it, and a stall record, when its run ends on request.
 
 On a ZT703S the record and the flags stay correct through the reset and the factory boot. `SYSTem:RESet:TEST`
 showed this. After a reset the flags always include the software reset next to the cause: the chain from
@@ -104,16 +104,26 @@ in DTCM, so a damaged stack pointer gives a record with `pc` 0 and not a second 
 
 A stall record that is no longer true is removed. This happens when the main loop makes a new pass after
 all, and when the run ends on request (power off, restart, a start of the other image). A stall never
-replaces a record of the other image.
+replaces a record of the other image. It does not replace a record of its own image either, unless that
+record is an older stall: Recovery keeps its `HEAP` record and the record of its failed start while its menu
+waits.
 
 A failed start or a `malloc` does not replace a record of the other image either. Recovery keeps the record
 of the application for the next start of the application. When Recovery ends this way while it holds that
-record, it writes no record of its own, and the watchdog resets it as in the other cases.
+record, it writes no record of its own, and the watchdog resets it as in the other cases. The same holds
+for the application in the short time before it has read the record at its start: a failed start or a
+`malloc` there leaves the record of Recovery in place.
 
 A fault, an interrupt with no handler or a `malloc` in Recovery makes Recovery show its menu at the next
-start. It does not start the application automatically into the same failure. Recovery knows of a `malloc`
-from its own record only: when it wrote none, because it holds a record of the application, it starts as
-usual. Hold F2 at power-on to get the menu then.
+start. It does not start the application automatically into the same failure.
+
+Recovery shows no cause on its screen. It removes a fault or interrupt record of its own, so the menu comes
+up once and the cause is not shown anywhere. It keeps its `HEAP` record: the menu comes up at each start
+until START APPLICATION is chosen there. The application then shows `IWDG init 48454150` and removes the
+record. A power-off loses the record, as it loses each record.
+
+Recovery knows of a `malloc` from its own record only: when it wrote none, because it holds a record of the
+application, it starts as usual. Hold F2 at power-on to get the menu then.
 
 ## The stack guard
 

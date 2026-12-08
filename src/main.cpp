@@ -27,7 +27,8 @@ int main() {
     if (!Board::initialize()) Watchdog::fatal(boot_diagnostics.error);
     Board::delay(30);
     const auto request = RecoveryRequest::take();
-    // Recovery itself faulted or called malloc last time: its menu, not an auto-start into the same end (taken once).
+    // Recovery itself faulted or called malloc last time: its menu, not an auto-start into the same end (a fault
+    // is taken once; the malloc's record stays for the application to report).
     const bool faulted = ResetRecord::takeRecoveryFault(ResetRecord::retained(), Watchdog::HeapFailure);
     const bool menuKeyHeld = (Keypad::read() & Keypad::F2) != 0;
     const bool recoveryRequested = menuKeyHeld || request.recovery || faulted;

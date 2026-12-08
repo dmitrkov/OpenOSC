@@ -33,11 +33,13 @@ struct ResetRecord {
     // e.g. on an ECC-broken header after a cut update), so its menu comes up instead of an auto-start into
     // the same fault. Taken once: the record is consumed, the next start launches as before. A malloc of
     // Recovery's counts too (fork #61): its record is an InitFailure with the detail `heapFailure`
-    // (Watchdog::HeapFailure), and on the way to the application it would end every start alike.
+    // (Watchdog::HeapFailure), and on the way to the application it would end every start alike. That
+    // record is not consumed: Recovery shows no cause, so the application reports it at its next start (the
+    // menu's START) and consumes it there, and every start before that brings the menu.
     static bool takeRecoveryFault(volatile ResetRecord &r, uint32_t heapFailure) {
-        const bool faulted = valid(r) && r.source == uint32_t(Source::Recovery) &&
-                             (r.cause == uint32_t(Cause::Fault) || r.cause == uint32_t(Cause::Interrupt) ||
-                              (r.cause == uint32_t(Cause::InitFailure) && r.detail == heapFailure));
+        if (!valid(r) || r.source != uint32_t(Source::Recovery)) return false;
+        if (r.cause == uint32_t(Cause::InitFailure) && r.detail == heapFailure) return true;
+        const bool faulted = r.cause == uint32_t(Cause::Fault) || r.cause == uint32_t(Cause::Interrupt);
         if (faulted) r.magic = 0;
         return faulted;
     }
@@ -55,6 +57,13 @@ struct ResetRecord {
     }
     // The other image's valid record: a Stall of `source`'s is not written over it (fork #41).
     static bool another(const volatile ResetRecord &r, Source source) { return valid(r) && r.source != uint32_t(source); }
+    // A valid record that a Stall of `source`'s is not written over: a stall may still be taken back, so it
+    // replaces only an older stall of its own image. The other image's record stays (fork #41), and so does a
+    // failure of `source`'s own that is still to be reported: Recovery keeps its malloc and its failed start
+    // for the application's next start (fork #61).
+    static bool outlastsStall(const volatile ResetRecord &r, Source source) {
+        return valid(r) && (r.source != uint32_t(source) || r.cause != uint32_t(Cause::Stall));
+    }
 #if defined(__arm__) || defined(__thumb__)
     static volatile ResetRecord &retained() { return *reinterpret_cast<volatile ResetRecord *>(Address); }
 #else
