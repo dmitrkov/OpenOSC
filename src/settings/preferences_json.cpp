@@ -122,6 +122,10 @@ bool PreferencesJson::parse(const char *input, size_t bytes, Preferences &output
         while (index < IdleSettings::WakeCount && std::strcmp(name, IdleSettings::WakeKeys[index])) ++index;
         candidate.idle.wake = index < IdleSettings::WakeCount ? IdleSettings::Wake(index) : IdleSettings::Wake::Off;
     }
+    // utc_offset_minutes (Settings > Wireless Module > Time zone): absent in older files, not a whole number
+    // or not one of the time zones' offsets (a hand-edited file): UTC. Never a reason to refuse the file.
+    if (root["utc_offset_minutes"].is<long>())
+        candidate.utcOffsetQuarters = companion::TimeZone::fromMinutes(root["utc_offset_minutes"].as<long>());
     if (root.containsKey("hold_ms")) {
         if (!root["hold_ms"].is<unsigned>()) return false;
         const unsigned ms = root["hold_ms"].as<unsigned>();
@@ -297,6 +301,7 @@ size_t PreferencesJson::encode(const Preferences &values, char *output, size_t c
     // Both off: as older files. Written beside the Scope's key (which older files read as both screens).
     if (values.scopeAdjustmentPopups || values.meterAdjustmentPopups)
         document["display"]["dmm_adjustment_popups"] = values.meterAdjustmentPopups;
+    if (values.utcOffsetQuarters) document["utc_offset_minutes"] = companion::TimeZone::minutes(values.utcOffsetQuarters); // UTC: as older files.
     document["hold_ms"] = values.holdMs();
     document["display"]["battery"] = batteryDisplays[values.batteryDisplay];
     document["power"]["battery_gain_permille"] = int(values.batteryGainPermille);

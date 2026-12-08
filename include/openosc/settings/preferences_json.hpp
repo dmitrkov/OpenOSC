@@ -8,8 +8,9 @@ public:
     // Compact formatting fits the file with all custom appearances, decoders and Scope
     // shortcuts. Use it when pretty formatting exceeds this limit. Storage uses the shared JSON text lease
     // (JsonWorkspace::TextCapacity, 10241 bytes; preferences_file.cpp asserts it fits).
-    // 4704 since the optional companion object (bve#443), as upstream: its files are read here.
-    static constexpr size_t MaxBytes = 4704;
+    // 4704 since the optional companion object (bve#443) and 4800 since the time zone (bve#455), as upstream:
+    // its files are read here.
+    static constexpr size_t MaxBytes = 4800;
     // The slot and string budgets share one pool within the existing STM32 allocation.
     // The reference setting uses one more slot and its key from the previous string reserve, as do the
     // Scope's and the DMM's Adjustment pop-ups (GitHub #395, #418): their slots take 48 string bytes.

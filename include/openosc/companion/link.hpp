@@ -3,6 +3,7 @@
 #include "openosc/companion/link_recovery.hpp"
 #include "openosc/companion/protocol.hpp"
 #include "openosc/companion/retry.hpp"
+#include "openosc/companion/time_zone.hpp"
 #include "openosc/companion/uart.hpp"
 #include "openosc/i18n/text_id.hpp"
 
@@ -41,7 +42,11 @@ public:
     bool scanning() const { return loadingNetworks_ || (status_.flags & Flag::Scanning); }
     // Station refused for want of a saved network since the companion woke, and not in Station since (fork #6).
     bool noNetwork() const { return noNetwork_; }
-    uint32_t time(uint32_t now) const;
+    uint32_t time(uint32_t now) const; // UTC seconds; 0: not synchronized.
+    // The time zone's offset from UTC in quarter hours (Preferences::utcOffsetQuarters); applied by localTime().
+    void zone(int8_t quarters) { if (quarters != zone_) { zone_ = quarters; ++revision_; } }
+    int8_t zone() const { return zone_; }
+    uint32_t localTime(uint32_t now) const { return TimeZone::local(time(now), zone_); }
     unsigned revision() const { return revision_; }
     // The notice in the language in force when it is read (a language change applies to it); null: none.
     const char *notice() const;
@@ -106,6 +111,7 @@ private:
     bool quiet_ = false; // The last wake without the "Waking" notice (fork #29): its restart is quiet too.
     unsigned revision_ = 0, outputSize_ = 0, networkCount_ = 0;
     uint8_t sequence_ = 0, session_ = 0, inputSize_ = 0, inputAt_ = 0;
+    int8_t zone_ = 0;
     uint8_t ceiling_ = PreferredSpeed; // The Speeds[] index the next Link asks for at most.
     Retry retry_;
     uint16_t credit_ = 0;
