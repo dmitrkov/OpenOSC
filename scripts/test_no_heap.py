@@ -39,9 +39,9 @@ def main():
     linked = elf.with_suffix(".map")
     if not elf.exists() or not linked.exists():
         raise SystemExit(f"{elf} or its map not found: build it first (pio run -e firmware)")
-    names = image.symbols(elf)
-    if "_estack" not in names:
-        raise SystemExit(f"{elf} has no _estack: not the application's image")
+    names = image.symbols(elf, "-g")  # Global: a file's own static called `end` is no heap start.
+    if "_sdecode_workspace" not in names:  # ld/application.ld's alone: Recovery keeps its `end`.
+        raise SystemExit(f"{elf} has no _sdecode_workspace: not the application's image")
     found = problems(names, linked.read_text(encoding="utf-8", errors="replace"))
     for problem in found:
         print("FAILED:", problem)
