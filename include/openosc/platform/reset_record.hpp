@@ -4,8 +4,9 @@
 namespace openosc {
 // Why the previous run of our firmware ended, written just before it reset (docs/WATCHDOG.md).
 // It lies in DTCM above both images' RAM (0x2001FF00) and below RecoveryRequest (0x2001FFC0): our
-// images never place data there and the factory boot's stack starts at 0x2001EEF0. That the factory
-// boot leaves it intact across a reset is NOT established; the record is used only when it validates.
+// images never place data there and the factory boot's stack starts at 0x2001EEF0. On a ZT703S the factory
+// boot leaves it intact across a reset (SYSTem:RESet:TEST, fork #41); a ZT706S was not checked. The record
+// is used only when it validates.
 struct ResetRecord {
     // StackOverflow: the application stack reached its guard above .bss (StackGuard). Assert: a failed LVGL
     // assertion (pc: its caller; detail: the LVGL heap's free bytes << 16 | its largest free block).
