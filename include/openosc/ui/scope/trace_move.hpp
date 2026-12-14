@@ -16,9 +16,9 @@ public:
     // draws `model`'s record at heldPosition.
     static Change apply(ScopeRequest &request, Options &options, unsigned channel, bool held, int horizontal, int vertical, bool fine,
                         const Model *model = nullptr, Options *run = nullptr);
-    // The digital position that draws the `recorded` channel where the next capture, at analog zero
-    // `staged` and digital position `run`, will draw its own (both zeros placed by Axis::base).
-    static int16_t heldPosition(int16_t run, const scope::ChannelMetadata &recorded, int staged);
+    // The digital position that draws a record captured at analog zero `recorded` where the next
+    // capture, at analog zero `staged` and digital position `run`, will draw its own.
+    static int16_t heldPosition(int16_t run, int recorded, int staged);
     // `horizontal` steps of panStep(model, fine) on the grid of whole steps from pan 0, within panLimits
     // (without them, +-PanFull); from between two grid points, the first step goes to the next one.
     static bool pan(Options &options, int horizontal, const Model *model = nullptr, bool fine = false);
