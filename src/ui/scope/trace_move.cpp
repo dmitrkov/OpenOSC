@@ -109,15 +109,17 @@ TraceMove::Change TraceMove::apply(ScopeRequest &request, Options &options, unsi
         auto &shown = options.channels[channel].positionPermille;
         const int16_t previous = shown;
         shown = model && model->hasFrame()
-            ? heldPosition(position, model->metadata().channels[channel].analogPosition, request.frontend.position[channel]) : position;
+            ? heldPosition(position, model->metadata().channels[channel], request.frontend.position[channel]) : position;
         change.view = shown != previous || change.view;
     }
     return change;
 }
-int16_t TraceMove::heldPosition(int16_t run, int recorded, int staged) {
-    // An analog zero is placed at its Axis::base, 1000/160 per mille of the plot a step.
-    const auto base = [](int analog) { return std::clamp(analog, 0, 160) * 1000 / 160; };
-    return int16_t(std::clamp(run + base(staged) - base(recorded), -1000, 2000));
+int16_t TraceMove::heldPosition(int16_t run, const scope::ChannelMetadata &recorded, int staged) {
+    // The next capture's zero is placed as the record's would be at `staged`: an uncalibrated record's
+    // raw codes carry their zero (Axis::base 500 whatever it), so it is drawn as RUN draws.
+    auto next = recorded;
+    next.analogPosition = int16_t(staged);
+    return int16_t(std::clamp(run + Axis::base(next) - Axis::base(recorded), -1000, 2000));
 }
 void XyMode::enter(ScopeRequest &request, Options &options) {
     request.trigger.mode = scope::TriggerMode::Auto;
