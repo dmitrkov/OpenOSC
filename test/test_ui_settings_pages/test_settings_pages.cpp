@@ -442,9 +442,10 @@ void test_time_zone_round_trip() {
 }
 
 // A file as long as upstream may write is read: bve#443 raised the limit from 4624 to 4704 bytes for the room
-// its companion object takes, and bve#455 to 4800 with the time zone. A longer one is refused, as before.
+// its companion object takes, bve#455 to 4800 with the time zone, and bve#516 to 5000 for a compact file
+// with the DMM's options. A longer one is refused, as before.
 void test_a_settings_file_of_upstream_s_size_is_read() {
-    constexpr size_t Upstream = 4800;
+    constexpr size_t Upstream = 5000;
     static char json[Upstream + 1];
     const char head[] = R"({"schema":1,"display":{"brightness":41},"companion":{"power":true})";
     std::memset(json, ' ', sizeof json);
@@ -457,6 +458,94 @@ void test_a_settings_file_of_upstream_s_size_is_read() {
     json[Upstream - 1] = ' ';
     json[Upstream] = '}';
     TEST_ASSERT_FALSE(PreferencesJson::parse(json, Upstream + 1, decoded));
+}
+
+// The settings file as saved (bve#516): pretty within 4800 bytes, byte for byte as before, so builds that
+// refuse a longer file still read it; the newer language a build before it wrote stays (fork #17); asked
+// for less room than a whole file, nothing.
+void test_settings_file_is_saved_as_before() {
+    static char file[PreferencesJson::MaxBytes + 1], pretty[PreferencesJson::MaxBytes + 1];
+    Preferences values;
+    TEST_ASSERT_EQUAL_UINT(0, PreferencesJson::encodeFile(values, file, PreferencesJson::MaxBytes));
+    const size_t bytes = PreferencesJson::encodeFile(values, file, sizeof file, "pl");
+    TEST_ASSERT_GREATER_THAN_UINT(0, bytes);
+    TEST_ASSERT_LESS_OR_EQUAL_UINT(4800, bytes);
+    TEST_ASSERT_EQUAL_UINT(bytes, PreferencesJson::encode(values, pretty, 4801, true, "pl"));
+    TEST_ASSERT_EQUAL_MEMORY(pretty, file, bytes);
+    TEST_ASSERT_NOT_NULL(std::strstr(file, "\"language\": \"pl\""));
+}
+
+// The fork's longest settings as measured (.temp budget): every Scope and DMM role customized, its own keys too (a
+// newer firmware's language, the module's power and upload, a time zone) and a 24 h trend. Past 4800
+// bytes pretty, it is compact within them (about 3.9 KB without upstream's newer decoders), byte for byte
+// as before; the parse document's pool reads it back whole.
+void test_the_longest_settings_file_is_saved_and_read() {
+    static char file[PreferencesJson::MaxBytes + 1];
+    Preferences values, decoded;
+    for (unsigned i = 0; i < MeterAppearance::Roles; ++i) {
+        values.meter.appearance.roles[i].setColor(ColorValue::custom(0x123456 + i));
+        if (MeterAppearanceCatalog::role(MeterRole(i)).fonts) values.meter.appearance.roles[i].font = 0;
+        if (MeterAppearanceCatalog::role(MeterRole(i)).styles) values.meter.appearance.roles[i].style = 0;
+    }
+    for (unsigned i = 0; i < ScopeAppearance::Roles; ++i) values.scope.appearance.roles[i] = ColorValue::custom(0x654321 + i);
+    values.meter.voltageWarning = {false, 250, 250};
+    values.meter.voltageWarningColor = ColorCatalog::Graphite;
+    values.meter.trendSpan = 11;
+    values.setCompanionPower(true);
+    values.setCompanionUpload(true);
+    values.utcOffsetQuarters = -14;
+    TEST_ASSERT_TRUE(values.valid());
+    const char foreign[] = "zh-Hant-TW";
+    static_assert(sizeof foreign <= PreferencesJson::ForeignLanguageBytes);
+    static char before[PreferencesJson::MaxBytes + 1];
+    const size_t bytes = PreferencesJson::encodeFile(values, file, sizeof file, foreign);
+    TEST_ASSERT_GREATER_THAN_UINT(0, bytes);
+    TEST_ASSERT_LESS_OR_EQUAL_UINT(PreferencesJson::PrettyBytes, bytes);
+    TEST_ASSERT_NULL(std::memchr(file, '\n', bytes)); // Pretty did not fit.
+    TEST_ASSERT_EQUAL_UINT(bytes, PreferencesJson::encode(values, before, PreferencesJson::PrettyBytes + 1, true, foreign));
+    TEST_ASSERT_EQUAL_MEMORY(before, file, bytes);
+    char language[PreferencesJson::ForeignLanguageBytes] = {};
+    TEST_ASSERT_TRUE(PreferencesJson::parse(file, bytes, decoded, language));
+    TEST_ASSERT_EQUAL_STRING(foreign, language);
+    TEST_ASSERT_EQUAL_UINT8(11, decoded.meter.trendSpan);
+    TEST_ASSERT_TRUE(decoded.companionPower());
+    TEST_ASSERT_TRUE(decoded.companionUpload());
+    TEST_ASSERT_EQUAL_INT8(-14, decoded.utcOffsetQuarters);
+    TEST_ASSERT_EQUAL_UINT32(0x654321 + ScopeAppearance::Roles - 1, decoded.scope.appearance.roles[ScopeAppearance::Roles - 1].rgb());
+}
+
+// The DMM trend's 3, 6, 12 and 24 h windows (bve#516): written as 1 h in trend_span_s, the only values builds
+// before them read, and exactly in meter.trend_span_long_s, which they ignore. That key counts only beside
+// 1 h and only with a 3..24 h window; anything else keeps trend_span_s.
+void test_long_trend_windows_round_trip() {
+    static char json[PreferencesJson::MaxBytes + 1];
+    const long seconds[] = {10, 30, 60, 120, 300, 600, 1800, 3600, 10800, 21600, 43200, 86400};
+    const auto number = [](const char *key) {
+        const char *at = std::strstr(json, key);
+        return at ? std::strtol(std::strchr(at, ':') + 1, nullptr, 10) : -1L;
+    };
+    for (uint8_t span = 0; span < 12; ++span) {
+        Preferences values, decoded;
+        values.meter.trendSpan = span;
+        TEST_ASSERT_TRUE(values.valid());
+        const size_t bytes = PreferencesJson::encode(values, json, sizeof json);
+        TEST_ASSERT_GREATER_THAN_UINT(0, bytes);
+        TEST_ASSERT_EQUAL_INT(span < 8 ? seconds[span] : 3600, number("\"trend_span_s\""));
+        TEST_ASSERT_EQUAL_INT(span < 8 ? -1 : seconds[span], number("\"trend_span_long_s\""));
+        TEST_ASSERT_TRUE(PreferencesJson::parse(json, bytes, decoded));
+        TEST_ASSERT_EQUAL_UINT8(span, decoded.meter.trendSpan);
+    }
+    struct File { const char *json; uint8_t span; };
+    for (const File file : {File{R"({"schema":1,"multimeter":{"trend_span_s":3600,"trend_span_long_s":86400}})", 11},
+                            File{R"({"schema":1,"multimeter":{"trend_span_s":3600,"trend_span_long_s":10800}})", 8},
+                            File{R"({"schema":1,"multimeter":{"trend_span_s":600,"trend_span_long_s":86400}})", 5},
+                            File{R"({"schema":1,"multimeter":{"trend_span_s":3600,"trend_span_long_s":999}})", 7},
+                            File{R"({"schema":1,"multimeter":{"trend_span_s":3600,"trend_span_long_s":1800}})", 7},
+                            File{R"({"schema":1,"multimeter":{"trend_span_s":3600,"trend_span_long_s":"86400"}})", 7}}) {
+        Preferences decoded;
+        TEST_ASSERT_TRUE_MESSAGE(PreferencesJson::parse(file.json, std::strlen(file.json), decoded), file.json);
+        TEST_ASSERT_EQUAL_UINT8_MESSAGE(file.span, decoded.meter.trendSpan, file.json);
+    }
 }
 
 // GitHub #395, #418: Settings > Display > Adjustment pop-ups, right after Swap CH1/CH2: Off, DMM, Scope or
@@ -838,6 +927,9 @@ int main() {
     RUN_TEST(test_companion_upload_round_trip);
     RUN_TEST(test_time_zone_round_trip);
     RUN_TEST(test_a_settings_file_of_upstream_s_size_is_read);
+    RUN_TEST(test_settings_file_is_saved_as_before);
+    RUN_TEST(test_the_longest_settings_file_is_saved_and_read);
+    RUN_TEST(test_long_trend_windows_round_trip);
     RUN_TEST(test_adjustment_popups_setting_round_trip);
     RUN_TEST(test_scope_keep_zoom_setting_round_trip);
     RUN_TEST(test_scope_invert_scale_keys_setting_round_trip);
