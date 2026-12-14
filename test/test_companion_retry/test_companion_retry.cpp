@@ -43,6 +43,30 @@ void test_a_long_frame_only_fetches_at_baud() {
     TEST_ASSERT_FALSE(retry.full());
 }
 
+void test_the_deadline_leaves_room_to_recover() {
+    Retry retry;
+    retry.start(Retry::Kind::Ordinary, 2, Start, TimeoutMs);
+    retry.revert(Start + 1500); // TimeoutMs would end 500 ms later: RecoveryMs from the revert instead.
+    TEST_ASSERT_FALSE(retry.expired(Start + 1500 + Retry::RecoveryMs - 1));
+    TEST_ASSERT_TRUE(retry.expired(Start + 1500 + Retry::RecoveryMs));
+}
+
+// A long frame that met NotHeldLimit "not held" answers waits to verify at Baud; a revert ends that: the
+// refusals, the verification and the pinned speed start again.
+void test_a_verification_is_ended() {
+    Retry retry;
+    retry.start(Retry::Kind::Long, 3, Start, TimeoutMs);
+    Retry::Refusal refusal = Retry::Refusal::Again;
+    for (unsigned i = 0; i < Retry::NotHeldLimit; ++i) refusal = retry.notHeld(Start + i);
+    TEST_ASSERT_EQUAL_INT(int(Retry::Refusal::Verify), int(refusal));
+    TEST_ASSERT_TRUE(retry.verifying());
+    retry.revert(Start + 100);
+    TEST_ASSERT_FALSE(retry.verifying());
+    TEST_ASSERT_EQUAL_UINT(0, retry.refusals());
+    TEST_ASSERT_EQUAL_UINT(0, retry.alternate());
+    TEST_ASSERT_TRUE(retry.due(Start + 100));
+}
+
 void test_a_later_deadline_is_kept() {
     Retry retry;
     retry.start(Retry::Kind::Ordinary, 2, Start, 10000);
@@ -55,7 +79,8 @@ void test_after_a_revert_the_misses_count_again() {
     Retry retry = doubted(Retry::Kind::Ordinary);
     uint32_t now = Start + 1500;
     retry.revert(now);
-    retry.missed(now += 2); // One miss at Baud: no agreed speed is in doubt again.
+    retry.missed(now += 2); // The first miss after the revert: its fetch goes at once, at Baud.
+    TEST_ASSERT_TRUE(retry.due(now));
     TEST_ASSERT_EQUAL_UINT(0, retry.speed());
     TEST_ASSERT_EQUAL_UINT(0, retry.alternate());
 }
@@ -64,6 +89,8 @@ int main(int, char **) {
     UNITY_BEGIN();
     RUN_TEST(test_an_ordinary_request_goes_whole_at_baud);
     RUN_TEST(test_a_long_frame_only_fetches_at_baud);
+    RUN_TEST(test_the_deadline_leaves_room_to_recover);
+    RUN_TEST(test_a_verification_is_ended);
     RUN_TEST(test_a_later_deadline_is_kept);
     RUN_TEST(test_after_a_revert_the_misses_count_again);
     return UNITY_END();
