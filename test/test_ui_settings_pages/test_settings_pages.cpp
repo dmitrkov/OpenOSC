@@ -475,6 +475,45 @@ void test_settings_file_is_saved_as_before() {
     TEST_ASSERT_NOT_NULL(std::strstr(file, "\"language\": \"pl\""));
 }
 
+// The longest file the fork writes: every Scope and DMM role customized, with the fork's own keys too (a
+// newer firmware's language, the module's power and upload, a time zone) and a 24 h trend. Past 4800
+// bytes pretty, it is compact within them (about 3.9 KB without upstream's newer decoders), byte for byte
+// as before; the parse document's pool reads it back whole.
+void test_the_longest_settings_file_is_saved_and_read() {
+    static char file[PreferencesJson::MaxBytes + 1];
+    Preferences values, decoded;
+    for (unsigned i = 0; i < MeterAppearance::Roles; ++i) {
+        values.meter.appearance.roles[i].setColor(ColorValue::custom(0x123456 + i));
+        if (MeterAppearanceCatalog::role(MeterRole(i)).fonts) values.meter.appearance.roles[i].font = 0;
+        if (MeterAppearanceCatalog::role(MeterRole(i)).styles) values.meter.appearance.roles[i].style = 0;
+    }
+    for (unsigned i = 0; i < ScopeAppearance::Roles; ++i) values.scope.appearance.roles[i] = ColorValue::custom(0x654321 + i);
+    values.meter.voltageWarning = {false, 250, 250};
+    values.meter.voltageWarningColor = ColorCatalog::Graphite;
+    values.meter.trendSpan = 11;
+    values.setCompanionPower(true);
+    values.setCompanionUpload(true);
+    values.utcOffsetQuarters = -14;
+    TEST_ASSERT_TRUE(values.valid());
+    const char foreign[] = "zh-Hant-TW";
+    static_assert(sizeof foreign <= PreferencesJson::ForeignLanguageBytes);
+    static char before[PreferencesJson::MaxBytes + 1];
+    const size_t bytes = PreferencesJson::encodeFile(values, file, sizeof file, foreign);
+    TEST_ASSERT_GREATER_THAN_UINT(0, bytes);
+    TEST_ASSERT_LESS_OR_EQUAL_UINT(PreferencesJson::PrettyBytes, bytes);
+    TEST_ASSERT_NULL(std::memchr(file, '\n', bytes)); // Pretty did not fit.
+    TEST_ASSERT_EQUAL_UINT(bytes, PreferencesJson::encode(values, before, PreferencesJson::PrettyBytes + 1, true, foreign));
+    TEST_ASSERT_EQUAL_MEMORY(before, file, bytes);
+    char language[PreferencesJson::ForeignLanguageBytes] = {};
+    TEST_ASSERT_TRUE(PreferencesJson::parse(file, bytes, decoded, language));
+    TEST_ASSERT_EQUAL_STRING(foreign, language);
+    TEST_ASSERT_EQUAL_UINT8(11, decoded.meter.trendSpan);
+    TEST_ASSERT_TRUE(decoded.companionPower());
+    TEST_ASSERT_TRUE(decoded.companionUpload());
+    TEST_ASSERT_EQUAL_INT8(-14, decoded.utcOffsetQuarters);
+    TEST_ASSERT_EQUAL_UINT32(0x654321 + ScopeAppearance::Roles - 1, decoded.scope.appearance.roles[ScopeAppearance::Roles - 1].rgb());
+}
+
 // The DMM trend's 3, 6, 12 and 24 h windows (bve#516): written as 1 h in trend_span_s, the only values builds
 // before them read, and exactly in meter.trend_span_long_s, which they ignore. That key counts only beside
 // 1 h and only with a 3..24 h window; anything else keeps trend_span_s.
@@ -889,6 +928,7 @@ int main() {
     RUN_TEST(test_time_zone_round_trip);
     RUN_TEST(test_a_settings_file_of_upstream_s_size_is_read);
     RUN_TEST(test_settings_file_is_saved_as_before);
+    RUN_TEST(test_the_longest_settings_file_is_saved_and_read);
     RUN_TEST(test_long_trend_windows_round_trip);
     RUN_TEST(test_adjustment_popups_setting_round_trip);
     RUN_TEST(test_scope_keep_zoom_setting_round_trip);
