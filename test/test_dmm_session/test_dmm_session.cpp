@@ -167,6 +167,60 @@ void test_expire_forgets_the_range() {
     volts(s, " 4.500", 10100 * Ms);
     TEST_ASSERT_DOUBLE_WITHIN(1e-9, 4.5, s.live().primary.si);
 }
+// The DMM trend's windows (bve#516): 10 s .. 1 h, then 3, 6, 12 and 24 h; beyond the last, the last.
+void test_trend_windows_reach_24_hours() {
+    Session s;
+    TEST_ASSERT_TRUE(s.trendSpan(11));
+    TEST_ASSERT_EQUAL_UINT(11, s.history().span());
+    TEST_ASSERT_EQUAL_UINT64(86400ull * 1000000, s.history().spanUs());
+    TEST_ASSERT_FALSE(s.trendSpan(12));
+    TEST_ASSERT_EQUAL_UINT(11, s.history().span());
+}
+namespace {
+unsigned filledColumns(const Session &s) {
+    unsigned filled = 0;
+    History::Column column;
+    for (unsigned index = 0; index < History::Columns; ++index) filled += s.history().column(index, 0, column);
+    return filled;
+}
+// 2.5 h of one reading a 45 s column of the 3 h window.
+void twoAndAHalfHours(Session &s) {
+    TEST_ASSERT_TRUE(s.trendSpan(8));
+    for (uint64_t k = 0; k < 200; ++k) volts(s, "1.0000", k * 45000 * Ms);
+}
+} // namespace
+// One Down press used to re-bucket the 240 columns to the shorter window and drop every older reading
+// (bve#515): a longer window again showed only what came after. Going shorter, the caller lends a History
+// that keeps the longer window; back to it, all of it is shown again, and the memory is given back.
+void test_a_shorter_trend_window_keeps_the_longer_one() {
+    Session s;
+    twoAndAHalfHours(s);
+    const unsigned before = filledColumns(s);
+    TEST_ASSERT_EQUAL_UINT(200, before);
+    History spare;
+    TEST_ASSERT_TRUE(s.trendKeepWanted(5));
+    TEST_ASSERT_TRUE(s.trendSpan(5, &spare)); // 10 min: only its last 10 min are re-bucketed here.
+    TEST_ASSERT_NULL(s.releasedTrend());
+    // 1 h, still shorter than the kept window: its older columns fill in, each 45 s column a flat step
+    // over three 15 s ones, so the whole hour; from the 10 min window alone, only its last 40 columns.
+    TEST_ASSERT_TRUE(s.trendSpan(7));
+    TEST_ASSERT_EQUAL_UINT(History::Columns, filledColumns(s));
+    TEST_ASSERT_TRUE(s.trendSpan(8)); // Back to 3 h: all of it.
+    TEST_ASSERT_EQUAL_UINT(before, filledColumns(s));
+    TEST_ASSERT_EQUAL_PTR(&spare, s.releasedTrend());
+    TEST_ASSERT_NULL(s.releasedTrend());
+}
+// A statistics reset drops the trend and the kept window with it; the caller gets its memory back.
+void test_a_reset_drops_the_kept_window() {
+    Session s;
+    twoAndAHalfHours(s);
+    History spare;
+    TEST_ASSERT_TRUE(s.trendSpan(5, &spare));
+    s.resetStatistics();
+    TEST_ASSERT_EQUAL_PTR(&spare, s.releasedTrend());
+    TEST_ASSERT_TRUE(s.history().empty());
+    TEST_ASSERT_FALSE(s.trendKeepWanted(2)); // Nothing to keep.
+}
 // The high-voltage warning follows probes(): 22 V DC stepping to 45 V gives a false 230 V first (the old
 // digits at the 250 V range's scale), above the 60 V threshold; it must not flash the warning.
 void test_voltage_warning_ignores_the_false_reading() {
@@ -207,6 +261,9 @@ int main(int, char **) {
     RUN_TEST(test_charge_skips_the_false_reading_under_hold);
     RUN_TEST(test_charge_skips_the_false_reading_with_hold_before_the_function);
     RUN_TEST(test_expire_forgets_the_range);
+    RUN_TEST(test_trend_windows_reach_24_hours);
+    RUN_TEST(test_a_shorter_trend_window_keeps_the_longer_one);
+    RUN_TEST(test_a_reset_drops_the_kept_window);
     RUN_TEST(test_voltage_warning_ignores_the_false_reading);
     RUN_TEST(test_voltage_warning_on_a_thermocouple_follows_the_millivolts);
     return UNITY_END();
