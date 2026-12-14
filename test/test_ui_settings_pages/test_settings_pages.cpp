@@ -475,7 +475,7 @@ void test_settings_file_is_saved_as_before() {
     TEST_ASSERT_NOT_NULL(std::strstr(file, "\"language\": \"pl\""));
 }
 
-// The longest file the fork writes: every Scope and DMM role customized, with the fork's own keys too (a
+// The fork's longest settings as measured (.temp budget): every Scope and DMM role customized, its own keys too (a
 // newer firmware's language, the module's power and upload, a time zone) and a 24 h trend. Past 4800
 // bytes pretty, it is compact within them (about 3.9 KB without upstream's newer decoders), byte for byte
 // as before; the parse document's pool reads it back whole.

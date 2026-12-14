@@ -13,7 +13,7 @@ void ApplicationController::meterTrendSpan(unsigned index) {
     auto &meter = data_.meter();
     dmm::History *spare = nullptr; // GUI heap only while a shorter window is shown: no RAM is left elsewhere.
     // As the fork's other borrowed blocks (GuiHeap::spare): only beside its reserve, so a menu or page opened
-    // meanwhile still gets its memory; without it the window is re-bucketed as before bve#516.
+    // meanwhile still gets its memory; without it the window is re-bucketed, its older readings dropped (bve#515).
     if (meter.trendKeepWanted(index))
         if (void *memory = GuiHeap::spare(sizeof(dmm::History))) spare = new (memory) dmm::History;
     meter.trendSpan(index, spare);
